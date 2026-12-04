@@ -16,7 +16,7 @@ class CrmStore extends ChangeNotifier {
   static const modules = [
     'deals', 'leads', 'viewrec', 'team', 'email_templates', 'emails', 'training', 'moments',
     'shifts', 'holidays', 'departments', 'leave_types', 'leaves', 'kpis', 'jds', 'break_appeals',
-    'tickets', 'transferred', 'categories', 'states', 'headlines', 'questions', 'chat',
+    'tickets', 'transferred', 'categories', 'states', 'headlines', 'questions', 'chat', 'scores',
   ];
 
   /// HR attendance rules (CRM: HR Settings > Attendance Rules and Salary Rules).
@@ -129,6 +129,12 @@ class CrmStore extends ChangeNotifier {
   }
 
   void touch() => _save();
+
+  /// Game scores. Stored on this phone until the API shares them across the team.
+  void addScore(String game, String user, int score, int level) {
+    list('scores').add({'id': _id(), 'game': game, 'user': user, 'score': score, 'level': level, 'createdAt': DateTime.now().toIso8601String()});
+    _save();
+  }
 
   void setPref({bool? large, bool? motion}) {
     if (large != null) { largeText = large; _p.setBool('pref_large', large); }

@@ -48,7 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       Container(
                         width: 72, height: 72, padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-                        child: Image.asset('assets/logo.png', fit: BoxFit.contain),
+                        child: Image.asset('assets/logo_mark.png', fit: BoxFit.contain),
                       ),
                       const Spacer(),
                       const Text('Run the\nfloor.', style: TextStyle(color: paper, fontSize: 42, fontWeight: FontWeight.w700, height: 1, letterSpacing: -2)),

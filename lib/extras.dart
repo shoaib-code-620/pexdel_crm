@@ -117,45 +117,26 @@ class _ConversationState extends State<ConversationScreen> {
   }
 }
 
-// ───────────── Games: Memory and Snake ─────────────
-class GamesScreen extends StatelessWidget {
-  const GamesScreen({super.key});
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: topBar(context, 'Games'),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
-          const Text('A few minutes of something that is not a call.', style: TextStyle(color: Colors.black54)),
-          const SizedBox(height: 14),
-          for (final g in [('Memory', 'Match the pairs', Icons.grid_view_rounded, sage, const MemoryGame()), ('Snake', 'Swipe to steer', Icons.timeline, butter, const SnakeGame())])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Tile(
-                color: g.$4, padding: const EdgeInsets.all(20),
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(backgroundColor: paper, appBar: topBar(context, g.$1), body: SafeArea(child: g.$5)))),
-                child: Row(children: [
-                  Icon(g.$3, size: 34), const SizedBox(width: 16),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(g.$1, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)), Text(g.$2)])),
-                  const Icon(Icons.arrow_outward),
-                ]),
-              ),
-            ),
-        ]),
-      );
-}
+// ───────────── Games ─────────────
+/// Called when a run ends: score and the level reached.
+typedef GameDone = void Function(int score, int level);
 
 class MemoryGame extends StatefulWidget {
-  const MemoryGame({super.key});
+  final GameDone? onDone;
+  const MemoryGame({this.onDone, super.key});
   @override
   State<MemoryGame> createState() => _MemoryState();
 }
 
 class _MemoryState extends State<MemoryGame> {
-  static const icons = [Icons.star, Icons.favorite, Icons.bolt, Icons.cloud, Icons.pets, Icons.rocket_launch, Icons.local_cafe, Icons.music_note];
+  static const icons = [Icons.star, Icons.favorite, Icons.bolt, Icons.cloud, Icons.pets, Icons.rocket_launch, Icons.local_cafe, Icons.music_note, Icons.cake, Icons.eco, Icons.umbrella, Icons.anchor, Icons.emoji_events, Icons.lightbulb, Icons.park, Icons.diamond];
+  int level = 1;
   late List<int> cards;
   final shown = <int>{}, matched = <int>{};
-  int moves = 0;
-  bool busy = false;
+  int moves = 0, score = 0;
+  bool busy = false, done = false;
+
+  int get pairs => math.min(4 + level * 2, 16);
 
   @override
   void initState() {
@@ -163,11 +144,14 @@ class _MemoryState extends State<MemoryGame> {
     _reset();
   }
 
-  void _reset() => setState(() {
-        cards = [...List.generate(8, (i) => i), ...List.generate(8, (i) => i)]..shuffle(math.Random());
+  void _reset({bool keepLevel = true}) => setState(() {
+        if (!keepLevel) level = 1;
+        cards = [...List.generate(pairs, (i) => i), ...List.generate(pairs, (i) => i)]..shuffle(math.Random());
         shown.clear();
         matched.clear();
         moves = 0;
+        done = false;
+        busy = false;
       });
 
   void _tap(int i) async {
@@ -179,6 +163,11 @@ class _MemoryState extends State<MemoryGame> {
       final a = shown.first, b = shown.last;
       if (cards[a] == cards[b]) {
         setState(() { matched.addAll([a, b]); shown.clear(); });
+        if (matched.length == cards.length) {
+          score = math.max(10, level * 100 - moves * 4);
+          setState(() => done = true);
+          widget.onDone?.call(score, level);
+        }
       } else {
         busy = true;
         await Future.delayed(const Duration(milliseconds: 650));
@@ -192,12 +181,20 @@ class _MemoryState extends State<MemoryGame> {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(16),
         child: Column(children: [
-          Row(children: [Text('Moves  $moves', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)), const Spacer(), TextButton(onPressed: _reset, child: const Text('Start again', style: TextStyle(color: ink, fontWeight: FontWeight.w700)))]),
-          if (matched.length == 16) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), width: double.infinity, decoration: BoxDecoration(color: sage, borderRadius: BorderRadius.circular(14)), child: Text('Done in $moves moves', style: const TextStyle(fontWeight: FontWeight.w800))),
+          Row(children: [Text('Level $level  ·  Moves $moves', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)), const Spacer(), TextButton(onPressed: () => _reset(keepLevel: false), child: const Text('Start over', style: TextStyle(color: ink, fontWeight: FontWeight.w700)))]),
+          if (done)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), width: double.infinity,
+              decoration: BoxDecoration(color: sage, borderRadius: BorderRadius.circular(14)),
+              child: Row(children: [
+                Expanded(child: Text('Level $level done in $moves moves  ·  +$score', style: const TextStyle(fontWeight: FontWeight.w800))),
+                FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () { level++; _reset(); }, child: const Text('Next level')),
+              ]),
+            ),
           Expanded(
             child: GridView.builder(
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 10, crossAxisSpacing: 10),
-              itemCount: 16,
+              itemCount: cards.length,
               itemBuilder: (_, i) {
                 final up = shown.contains(i) || matched.contains(i);
                 return GestureDetector(
@@ -205,7 +202,7 @@ class _MemoryState extends State<MemoryGame> {
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 220),
                     decoration: BoxDecoration(color: matched.contains(i) ? sage : up ? butter : ink, borderRadius: BorderRadius.circular(16), border: Border.all(color: ink, width: 1.2)),
-                    child: Icon(up ? icons[cards[i]] : Icons.help_outline_rounded, color: up ? ink : brand, size: 30),
+                    child: Icon(up ? icons[cards[i] % icons.length] : Icons.help_outline_rounded, color: up ? ink : brand, size: 30),
                   ),
                 );
               },
@@ -216,7 +213,8 @@ class _MemoryState extends State<MemoryGame> {
 }
 
 class SnakeGame extends StatefulWidget {
-  const SnakeGame({super.key});
+  final GameDone? onDone;
+  const SnakeGame({this.onDone, super.key});
   @override
   State<SnakeGame> createState() => _SnakeState();
 }
@@ -224,11 +222,15 @@ class SnakeGame extends StatefulWidget {
 class _SnakeState extends State<SnakeGame> {
   static const n = 16;
   List<Point<int>> snake = [];
+  final walls = <Point<int>>{};
   Point<int> food = const Point(8, 8), dir = const Point(1, 0);
   Timer? timer;
-  int score = 0;
+  int score = 0, foods = 0, level = 1;
   bool dead = false;
+  String? flash;
   final rnd = math.Random();
+
+  int get ms => math.max(70, 190 - (level - 1) * 16);
 
   @override
   void initState() {
@@ -239,6 +241,11 @@ class _SnakeState extends State<SnakeGame> {
   @override
   void dispose() {
     timer?.cancel();
+    // leaving mid-run still banks the score
+    if (!dead && score > 0) {
+      final done = widget.onDone, sc = score, lv = level;
+      Future.microtask(() => done?.call(sc, lv));
+    }
     super.dispose();
   }
 
@@ -247,29 +254,60 @@ class _SnakeState extends State<SnakeGame> {
     snake = [const Point(5, 8), const Point(4, 8), const Point(3, 8)];
     dir = const Point(1, 0);
     score = 0;
+    foods = 0;
+    level = 1;
     dead = false;
+    flash = null;
+    walls.clear();
     _food();
-    timer = Timer.periodic(const Duration(milliseconds: 170), (_) => _tick());
+    _runTimer();
     setState(() {});
+  }
+
+  void _runTimer() {
+    timer?.cancel();
+    timer = Timer.periodic(Duration(milliseconds: ms), (_) => _tick());
   }
 
   void _food() {
     do {
       food = Point(rnd.nextInt(n), rnd.nextInt(n));
-    } while (snake.contains(food));
+    } while (snake.contains(food) || walls.contains(food));
+  }
+
+  /// From level 3 stones appear, two more each level, never on the snake's row.
+  void _makeWalls() {
+    walls.clear();
+    final count = math.min((level - 2) * 2, 16);
+    var guard = 0;
+    while (walls.length < count && guard++ < 200) {
+      final p = Point(rnd.nextInt(n), rnd.nextInt(n));
+      if (p.y == 8 || snake.contains(p) || (p.x - snake.first.x).abs() + (p.y - snake.first.y).abs() < 4) continue;
+      walls.add(p);
+    }
   }
 
   void _tick() {
     final head = Point(snake.first.x + dir.x, snake.first.y + dir.y);
-    if (head.x < 0 || head.y < 0 || head.x >= n || head.y >= n || snake.contains(head)) {
+    if (head.x < 0 || head.y < 0 || head.x >= n || head.y >= n || snake.contains(head) || walls.contains(head)) {
       timer?.cancel();
       HapticFeedback.heavyImpact();
       setState(() => dead = true);
+      widget.onDone?.call(score, level);
       return;
     }
     snake.insert(0, head);
     if (head == food) {
-      score++;
+      foods++;
+      score += level;
+      if (foods % 5 == 0 && level < 10) {
+        level++;
+        _makeWalls();
+        flash = 'Level $level';
+        HapticFeedback.mediumImpact();
+        Future.delayed(const Duration(milliseconds: 1400), () { if (mounted) setState(() => flash = null); });
+        _runTimer();
+      }
       _food();
     } else {
       snake.removeLast();
@@ -283,11 +321,13 @@ class _SnakeState extends State<SnakeGame> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(children: [
-          Row(children: [Text('Score  $score', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)), const Spacer(), TextButton(onPressed: _start, child: const Text('Start again', style: TextStyle(color: ink, fontWeight: FontWeight.w700)))]),
-          if (dead) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), width: double.infinity, decoration: BoxDecoration(color: blush, borderRadius: BorderRadius.circular(14)), child: Text('Game over. You scored $score', style: const TextStyle(fontWeight: FontWeight.w800))),
+          Row(children: [Text('Level $level  ·  Score $score', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)), const Spacer(), TextButton(onPressed: _start, child: const Text('Start again', style: TextStyle(color: ink, fontWeight: FontWeight.w700)))]),
+          ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: level >= 10 ? 1 : (foods % 5) / 5, minHeight: 6, backgroundColor: hair, color: brand)),
+          const SizedBox(height: 10),
+          if (dead) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), width: double.infinity, decoration: BoxDecoration(color: blush, borderRadius: BorderRadius.circular(14)), child: Text('Game over at level $level. You scored $score', style: const TextStyle(fontWeight: FontWeight.w800))),
           AspectRatio(
             aspectRatio: 1,
             child: GestureDetector(
@@ -298,14 +338,17 @@ class _SnakeState extends State<SnakeGame> {
                   _steer(Point(0, d.delta.dy > 0 ? 1 : -1));
                 }
               },
-              child: Container(
-                decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: ink, width: 1.4)),
-                child: CustomPaint(painter: _SnakePainter(snake, food, n)),
-              ),
+              child: Stack(children: [
+                Container(
+                  decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: ink, width: 1.4)),
+                  child: CustomPaint(size: Size.infinite, painter: _SnakePainter(snake, food, n, walls)),
+                ),
+                if (flash != null) Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12), decoration: BoxDecoration(color: brand, borderRadius: BorderRadius.circular(18), border: Border.all(color: ink, width: 1.4)), child: Text(flash!, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)))),
+              ]),
             ),
           ),
-          const SizedBox(height: 12),
-          const Text('Swipe on the board to steer.', style: TextStyle(color: Colors.black54)),
+          const SizedBox(height: 14),
+          DPad(onUp: () => _steer(const Point(0, -1)), onDown: () => _steer(const Point(0, 1)), onLeft: () => _steer(const Point(-1, 0)), onRight: () => _steer(const Point(1, 0))),
         ]),
       );
 }
@@ -314,10 +357,14 @@ class _SnakePainter extends CustomPainter {
   final List<Point<int>> snake;
   final Point<int> food;
   final int n;
-  _SnakePainter(this.snake, this.food, this.n);
+  final Set<Point<int>> walls;
+  _SnakePainter(this.snake, this.food, this.n, this.walls);
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.width / n;
+    for (final w in walls) {
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w.x * c + 1, w.y * c + 1, c - 2, c - 2), Radius.circular(c * .2)), Paint()..color = brandDeep);
+    }
     canvas.drawCircle(Offset(food.x * c + c / 2, food.y * c + c / 2), c * .38, Paint()..color = brand);
     for (var i = 0; i < snake.length; i++) {
       final r = RRect.fromRectAndRadius(Rect.fromLTWH(snake[i].x * c + 1.5, snake[i].y * c + 1.5, c - 3, c - 3), Radius.circular(c * .3));
@@ -327,6 +374,247 @@ class _SnakePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SnakePainter old) => true;
+}
+
+/// On-screen arrow controller.
+class DPad extends StatelessWidget {
+  final VoidCallback onUp, onDown, onLeft, onRight;
+  const DPad({required this.onUp, required this.onDown, required this.onLeft, required this.onRight, super.key});
+
+  Widget _b(IconData i, VoidCallback f) => GestureDetector(
+        onTap: () { HapticFeedback.selectionClick(); f(); },
+        child: Container(
+          width: 64, height: 64, alignment: Alignment.center,
+          decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(20)),
+          child: Icon(i, color: brand, size: 34),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
+        _b(Icons.keyboard_arrow_up_rounded, onUp),
+        const SizedBox(height: 8),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          _b(Icons.keyboard_arrow_left_rounded, onLeft),
+          const SizedBox(width: 72),
+          _b(Icons.keyboard_arrow_right_rounded, onRight),
+        ]),
+        const SizedBox(height: 8),
+        _b(Icons.keyboard_arrow_down_rounded, onDown),
+      ]);
+}
+
+// ───────────── 2048 ─────────────
+class Game2048 extends StatefulWidget {
+  final GameDone? onDone;
+  const Game2048({this.onDone, super.key});
+  @override
+  State<Game2048> createState() => _Game2048State();
+}
+
+class _Game2048State extends State<Game2048> {
+  List<List<int>> g = [];
+  int score = 0;
+  bool over = false;
+  final rnd = math.Random();
+
+  @override
+  void initState() {
+    super.initState();
+    _reset();
+  }
+
+  void _reset() {
+    g = List.generate(4, (_) => List.filled(4, 0));
+    score = 0;
+    over = false;
+    _add();
+    _add();
+    setState(() {});
+  }
+
+  void _add() {
+    final e = <Point<int>>[for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) if (g[r][c] == 0) Point(r, c)];
+    if (e.isEmpty) return;
+    final p = e[rnd.nextInt(e.length)];
+    g[p.x][p.y] = rnd.nextInt(10) == 0 ? 4 : 2;
+  }
+
+  List<int> _slide(List<int> row) {
+    final v = row.where((x) => x != 0).toList(), o = <int>[];
+    for (var i = 0; i < v.length; i++) {
+      if (i + 1 < v.length && v[i] == v[i + 1]) {
+        o.add(v[i] * 2);
+        score += v[i] * 2;
+        i++;
+      } else {
+        o.add(v[i]);
+      }
+    }
+    while (o.length < 4) { o.add(0); }
+    return o;
+  }
+
+  void _move(int dr, int dc) {
+    if (over) return;
+    final before = [for (final r in g) [...r]];
+    for (var i = 0; i < 4; i++) {
+      final line = [for (var j = 0; j < 4; j++) dr != 0 ? g[dr > 0 ? 3 - j : j][i] : g[i][dc > 0 ? 3 - j : j]];
+      final s = _slide(line);
+      for (var j = 0; j < 4; j++) {
+        if (dr != 0) { g[dr > 0 ? 3 - j : j][i] = s[j]; } else { g[i][dc > 0 ? 3 - j : j] = s[j]; }
+      }
+    }
+    var changed = false;
+    for (var r = 0; r < 4; r++) { for (var c = 0; c < 4; c++) { if (before[r][c] != g[r][c]) changed = true; } }
+    if (changed) {
+      HapticFeedback.selectionClick();
+      _add();
+      if (!_canMove()) {
+        over = true;
+        final top = g.expand((r) => r).reduce(math.max);
+        widget.onDone?.call(score, (math.log(top) / math.ln2).round());
+      }
+    }
+    setState(() {});
+  }
+
+  bool _canMove() {
+    for (var r = 0; r < 4; r++) {
+      for (var c = 0; c < 4; c++) {
+        if (g[r][c] == 0) return true;
+        if (c < 3 && g[r][c] == g[r][c + 1]) return true;
+        if (r < 3 && g[r][c] == g[r + 1][c]) return true;
+      }
+    }
+    return false;
+  }
+
+  Color _col(int v) => switch (v) { 0 => hair, 2 => butter, 4 => sage, 8 => sky, 16 => blush, 32 => brand, 64 => brandDeep, _ => ink };
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+          Row(children: [Text('Score  $score', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)), const Spacer(), TextButton(onPressed: _reset, child: const Text('Start again', style: TextStyle(color: ink, fontWeight: FontWeight.w700)))]),
+          if (over) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), width: double.infinity, decoration: BoxDecoration(color: blush, borderRadius: BorderRadius.circular(14)), child: Text('No more moves. You scored $score', style: const TextStyle(fontWeight: FontWeight.w800))),
+          AspectRatio(
+            aspectRatio: 1,
+            child: GestureDetector(
+              onPanEnd: (d) {
+                final v = d.velocity.pixelsPerSecond;
+                if (v.distance < 100) return;
+                if (v.dx.abs() > v.dy.abs()) { _move(0, v.dx > 0 ? 1 : -1); } else { _move(v.dy > 0 ? 1 : -1, 0); }
+              },
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: ink, width: 1.4)),
+                child: GridView.count(
+                  crossAxisCount: 4, mainAxisSpacing: 8, crossAxisSpacing: 8, physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    for (final row in g)
+                      for (final v in row)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 160), alignment: Alignment.center,
+                          decoration: BoxDecoration(color: _col(v), borderRadius: BorderRadius.circular(12)),
+                          child: v == 0 ? null : Text('$v', style: TextStyle(fontWeight: FontWeight.w800, fontSize: v > 999 ? 18 : 24, color: v >= 32 ? paper : ink)),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          DPad(onUp: () => _move(-1, 0), onDown: () => _move(1, 0), onLeft: () => _move(0, -1), onRight: () => _move(0, 1)),
+        ]),
+      );
+}
+
+// ───────────── Tic-Tac-Toe ─────────────
+class TicTacToe extends StatefulWidget {
+  final GameDone? onDone;
+  const TicTacToe({this.onDone, super.key});
+  @override
+  State<TicTacToe> createState() => _TicTacToeState();
+}
+
+class _TicTacToeState extends State<TicTacToe> {
+  List<String> b = List.filled(9, '');
+  int wins = 0, losses = 0, draws = 0, streak = 0;
+  String? result; // 'X', 'O' or 'draw'
+  static const lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+  String? _winner(List<String> x) {
+    for (final l in lines) {
+      if (x[l[0]] != '' && x[l[0]] == x[l[1]] && x[l[1]] == x[l[2]]) return x[l[0]];
+    }
+    return x.contains('') ? null : 'draw';
+  }
+
+  int? _find(String who) {
+    for (final l in lines) {
+      final v = [b[l[0]], b[l[1]], b[l[2]]];
+      if (v.where((e) => e == who).length == 2 && v.contains('')) return l[v.indexOf('')];
+    }
+    return null;
+  }
+
+  void _end(String r) {
+    result = r;
+    if (r == 'X') {
+      wins++;
+      streak++;
+      widget.onDone?.call(streak * 10, streak);
+    } else if (r == 'O') {
+      losses++;
+      streak = 0;
+    } else {
+      draws++;
+    }
+  }
+
+  void _tap(int i) {
+    if (result != null || b[i] != '') return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      b[i] = 'X';
+      var w = _winner(b);
+      if (w != null) { _end(w); return; }
+      final free = [for (var k = 0; k < 9; k++) if (b[k] == '') k];
+      final m = _find('O') ?? _find('X') ?? (b[4] == '' ? 4 : free[math.Random().nextInt(free.length)]);
+      b[m] = 'O';
+      w = _winner(b);
+      if (w != null) _end(w);
+    });
+  }
+
+  void _reset() => setState(() { b = List.filled(9, ''); result = null; });
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+          Row(children: [Text('Won $wins  ·  Lost $losses  ·  Draw $draws', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)), const Spacer(), TextButton(onPressed: _reset, child: const Text('New round', style: TextStyle(color: ink, fontWeight: FontWeight.w700)))]),
+          if (result != null) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), width: double.infinity, decoration: BoxDecoration(color: result == 'X' ? sage : result == 'O' ? blush : butter, borderRadius: BorderRadius.circular(14)), child: Text(result == 'X' ? 'You win!' : result == 'O' ? 'The computer wins' : 'A draw', style: const TextStyle(fontWeight: FontWeight.w800))),
+          AspectRatio(
+            aspectRatio: 1,
+            child: GridView.count(
+              crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10, physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (var i = 0; i < 9; i++)
+                  GestureDetector(
+                    onTap: () => _tap(i),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: b[i] == 'X' ? butter : b[i] == 'O' ? sage : card, borderRadius: BorderRadius.circular(18), border: Border.all(color: ink, width: 1.3)),
+                      child: Text(b[i], style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ]),
+      );
 }
 
 // ───────────── Header tools ─────────────

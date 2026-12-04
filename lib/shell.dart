@@ -6,6 +6,7 @@ import 'crm_store.dart';
 import 'dashboard.dart';
 import 'employee.dart';
 import 'extras.dart';
+import 'games.dart';
 import 'hr.dart';
 import 'models.dart';
 import 'module_screen.dart';
@@ -139,7 +140,7 @@ class _AdminShellState extends State<AdminShell> {
       case 'chat': return ChatScreen(s, crm);
       case 'training': return _mod(Modules.training);
       case 'wallet': return WalletScreen(s);
-      case 'games': return const GamesScreen();
+      case 'games': return GamesScreen(s, crm);
       case 'viewrec': return _mod(Modules.viewrec);
       case 'deals': return _mod(Modules.deals);
       case 'leads': return _mod(Modules.leads);
