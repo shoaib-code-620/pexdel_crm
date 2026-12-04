@@ -1,0 +1,245 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+typedef Rec = Map<String, dynamic>;
+
+/// Local data for all CRM sections. Each section ("module") is a list of
+/// records. When the web developer's APIs arrive, replace _load/_save per module.
+class CrmStore extends ChangeNotifier {
+  late SharedPreferences _p;
+  final Map<String, List<Rec>> data = {};
+  List<Rec> bin = [];
+  List<Rec> logs = [];
+  double monthlyTarget = 50000;
+
+  static const modules = [
+    'deals', 'leads', 'viewrec', 'team', 'email_templates', 'emails', 'training', 'moments',
+    'shifts', 'holidays', 'departments', 'leave_types', 'leaves', 'kpis', 'jds', 'break_appeals',
+    'tickets', 'transferred', 'categories', 'states', 'headlines', 'questions', 'chat',
+  ];
+
+  /// HR attendance rules (CRM: HR Settings > Attendance Rules and Salary Rules).
+  Map<String, dynamic> rules = {
+    'shift_start': '10:00', 'grace_minutes': 15, 'required_minutes': 480, 'half_day_minutes': 240,
+    'lates_per_deduction': 3, 'weekly_offs': [0], 'early_checkin_minutes': 60, 'early_off_minutes': 30,
+    'free_signups_per_day': 5, 'break_minutes': 60, 'leave_approval_flow': 'Team Lead first, then HR',
+    'leads_trend': 0, 'achieved_prospects': 0, 'live_update': '',
+  };
+  String notepad = '';
+  bool largeText = false, reduceMotion = false;
+  /// Active floor call (Rush Hour etc.) shown as a banner to everyone.
+  Map<String, dynamic>? floorCall;
+
+  Future<void> init() async {
+    _p = await SharedPreferences.getInstance();
+    List<Rec> read(String k) => (jsonDecode(_p.getString(k) ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    for (final m in modules) {
+      data[m] = read('crm_$m');
+    }
+    bin = read('crm_bin');
+    logs = read('crm_logs');
+    monthlyTarget = _p.getDouble('crm_target') ?? 50000;
+    final rj = _p.getString('crm_rules');
+    if (rj != null) rules = {...rules, ...Map<String, dynamic>.from(jsonDecode(rj))};
+    notepad = _p.getString('crm_notepad') ?? '';
+    largeText = _p.getBool('pref_large') ?? false;
+    reduceMotion = _p.getBool('pref_motion') ?? false;
+    final fc = _p.getString('crm_floor');
+    if (fc != null) floorCall = Map<String, dynamic>.from(jsonDecode(fc));
+    if (!(_p.getBool('crm_v3') ?? false)) {
+      for (final m in modules) {
+        data[m] = [];
+      }
+      bin = [];
+      logs = [];
+      _seed();
+      _seedHr();
+      await _p.setBool('crm_v3', true);
+      _save();
+    }
+  }
+
+  String _id() => DateTime.now().microsecondsSinceEpoch.toString();
+  String _ago(int days) => DateTime.now().subtract(Duration(days: days)).toIso8601String();
+
+  void _seed() {
+    Rec r(Map<String, dynamic> m, int days) => {...m, 'id': _id() + m.hashCode.toString(), 'createdAt': _ago(days)};
+    data['team'] = [
+      r({'name': 'Armghan', 'sudo_name': 'Daymon', 'employee_id_number': 'E-101', 'role': 'Closer', 'transfers': 12, 'goal': 12000, 'contract_type': 'Permanent'}, 1),
+      r({'name': 'Raheem', 'sudo_name': 'Mason', 'employee_id_number': 'E-102', 'role': 'Closer', 'transfers': 9, 'goal': 10000, 'contract_type': 'Permanent'}, 2),
+      r({'name': 'Ali Manzoor', 'sudo_name': 'Alex', 'employee_id_number': 'E-103', 'role': 'Sales Agent', 'transfers': 7, 'goal': 8000, 'contract_type': 'Probation'}, 3),
+      r({'name': 'Ihtsham', 'sudo_name': 'Ethan', 'employee_id_number': 'E-104', 'role': 'Sales Agent', 'transfers': 6, 'goal': 8000, 'contract_type': 'Probation'}, 4),
+      r({'name': 'Imaima', 'sudo_name': 'Imaima', 'employee_id_number': 'E-105', 'role': 'Sales Agent', 'transfers': 4, 'goal': 6000, 'contract_type': 'Permanent'}, 5),
+    ];
+    Rec d(String n, num v, num c, String by, String st, String cs, String owner, int days) =>
+        r({'name': n, 'value': v, 'charge_payment': c, 'remaining_payment': v - c, 'closed_by': by, 'status': st, 'client_status': cs, 'business_owner_name': owner}, days);
+    data['deals'] = [
+      d('Bright Plumbing – Website', 2400, 1200, 'Armghan', 'WON', 'Active Customer', 'Tom Reed', 2),
+      d('Apex Roofing – SEO', 1800, 900, 'Raheem', 'PENDING', 'Pending Sales', 'Dan Cole', 6),
+      d('City HVAC – Ads', 3100, 3100, 'Armghan', 'WON', 'Dispatched Sales', 'Lisa Park', 12),
+      d('Green Lawn Care', 950, 950, 'Ali Manzoor', 'WON', 'Active Customer', 'Sam Ortiz', 35),
+      d('Metro Electric', 2700, 1350, 'Ihtsham', 'WON', 'On Hold', 'Kyle Brooks', 41),
+      d('Summit Painting', 1500, 1500, 'Raheem', 'WON', 'Case Study', 'Amy Ross', 70),
+      d('Lakeside Movers', 2200, 2200, 'Imaima', 'WON', 'Win Back', 'Joe Hill', 95),
+      d('Oak Garage Doors', 800, 0, 'Ali Manzoor', 'DRAFT', 'Pending Sales', 'Ben Oak', 1),
+    ];
+    data['leads'] = [
+      r({'name': 'Mark Davis', 'business_name': 'Davis Plumbing', 'phone': '(555) 010-2211', 'trade': 'Plumbing', 'state': 'Texas', 'city': 'Austin', 'source': 'Cold call', 'status': 'No Answer', 'notes': ''}, 0),
+      r({'name': 'Rita Gomez', 'business_name': 'Gomez Roofing', 'phone': '(555) 010-4432', 'trade': 'Roofing', 'state': 'Florida', 'city': 'Tampa', 'source': 'Cold call', 'status': 'Callback Scheduled', 'notes': 'Call back Friday'}, 1),
+      r({'name': 'Paul Wen', 'business_name': 'Wen HVAC', 'phone': '(555) 010-8890', 'trade': 'HVAC', 'state': 'Ohio', 'city': 'Dayton', 'source': 'Referral', 'status': 'Interested', 'notes': 'Wants a quote'}, 2),
+      r({'name': 'Nina Shah', 'business_name': 'Shah Landscaping', 'phone': '(555) 010-1177', 'trade': 'Landscaping', 'state': 'Arizona', 'city': 'Mesa', 'source': 'List A', 'status': 'Not Interested', 'notes': ''}, 3),
+    ];
+    data['viewrec'] = [
+      r({'name': 'Carl Young', 'business_name': 'Young Garage Doors', 'phone': '(555) 020-3344', 'email': 'carl@example.com', 'trade': 'Garage Doors', 'state': 'Nevada', 'city': 'Reno', 'status': 'New', 'created_by': 'Demo Employee'}, 0),
+      r({'name': 'Beth Lane', 'business_name': 'Lane Cleaning', 'phone': '(555) 020-9911', 'email': 'beth@example.com', 'trade': 'Cleaning', 'state': 'Georgia', 'city': 'Atlanta', 'status': 'Verified', 'created_by': 'Demo Closer'}, 1),
+    ];
+    data['email_templates'] = [
+      r({'name': 'Website proposal', 'subject': 'Your website proposal', 'body_html': 'Hi {{name}}, thanks for your time today. Attached is the proposal we discussed.'}, 10),
+    ];
+    data['training'] = [
+      r({'kind': 'Written', 'title': 'Opening a call', 'body': 'Greet, confirm the business name, ask one open question before pitching.', 'department': 'Everybody', 'is_pinned': 'Yes'}, 20),
+    ];
+    data['moments'] = [
+      r({'name': 'Rush Hour', 'minutes': 60, 'message': 'ALL HANDS ON DECK', 'tone': 'Energetic', 'is_active': 'Yes'}, 30),
+      r({'name': 'Break Time', 'minutes': 15, 'message': 'BREAK TIME — BACK SOON', 'tone': 'Calm', 'is_active': 'Yes'}, 30),
+      r({'name': 'Prayer Time', 'minutes': 20, 'message': 'PRAYER TIME', 'tone': 'Calm', 'is_active': 'Yes'}, 30),
+      r({'name': 'Lunch', 'minutes': 45, 'message': 'LUNCH BREAK', 'tone': 'Calm', 'is_active': 'Yes'}, 30),
+    ];
+    data['emails'] = [];
+  }
+
+  void _seedHr() {
+    Rec r(Map<String, dynamic> m) => {...m, 'id': _id() + m.hashCode.toString(), 'createdAt': DateTime.now().toIso8601String()};
+    data['departments'] = [r({'name': 'Sales'}), r({'name': 'Support'}), r({'name': 'HR'}), r({'name': 'Management'})];
+    data['shifts'] = [r({'name': 'Day shift', 'start_time': '10:00', 'end_time': '19:00', 'grace_minutes': 15, 'break_minutes': 60})];
+    data['holidays'] = [r({'name': 'Pakistan Day', 'start_date': '2027-03-23', 'end_date': '2027-03-23'})];
+    data['leave_types'] = [
+      r({'name': 'Annual Leave', 'code': 'AL', 'annual_quota': 14, 'monthly_quota': 0, 'paid': 'Paid'}),
+      r({'name': 'Casual Leave', 'code': 'CL', 'annual_quota': 10, 'monthly_quota': 1, 'paid': 'Paid'}),
+      r({'name': 'Sick Leave', 'code': 'SL', 'annual_quota': 8, 'monthly_quota': 0, 'paid': 'Paid'}),
+      r({'name': 'Unpaid Leave', 'code': 'UL', 'annual_quota': 0, 'monthly_quota': 0, 'paid': 'Unpaid'}),
+    ];
+    data['categories'] = [for (final t in ['Plumbing', 'Roofing', 'HVAC', 'Landscaping', 'Electric', 'Cleaning', 'Garage Doors', 'Painting']) r({'name': t})];
+    data['states'] = [for (final t in ['Texas', 'Florida', 'Ohio', 'Arizona', 'Nevada', 'Georgia']) r({'name': t})];
+    data['headlines'] = [r({'name': 'Welcome to the floor', 'message': 'Hit your goals today.'})];
+    for (final m in ['shifts', 'holidays', 'departments', 'leave_types', 'categories', 'states', 'headlines']) {
+      _p.setString('crm_$m', jsonEncode(data[m]));
+    }
+  }
+
+  void touch() => _save();
+
+  void setPref({bool? large, bool? motion}) {
+    if (large != null) { largeText = large; _p.setBool('pref_large', large); }
+    if (motion != null) { reduceMotion = motion; _p.setBool('pref_motion', motion); }
+    notifyListeners();
+  }
+
+  void sendChat(String channel, String from, String text) {
+    list('chat').add({'id': _id(), 'channel': channel, 'from': from, 'text': text, 'createdAt': DateTime.now().toIso8601String()});
+    _save();
+  }
+
+  void setRule(String k, dynamic v) {
+    rules[k] = v;
+    _save();
+  }
+
+  void saveNotepad(String t) {
+    notepad = t;
+    _save();
+  }
+
+  void callFloor(Rec? call) {
+    floorCall = call;
+    _save();
+  }
+
+  void _save() {
+    for (final m in modules) {
+      _p.setString('crm_$m', jsonEncode(data[m]));
+    }
+    _p.setString('crm_bin', jsonEncode(bin));
+    _p.setString('crm_logs', jsonEncode(logs));
+    _p.setDouble('crm_target', monthlyTarget);
+    _p.setString('crm_rules', jsonEncode(rules));
+    _p.setString('crm_notepad', notepad);
+    floorCall == null ? _p.remove('crm_floor') : _p.setString('crm_floor', jsonEncode(floorCall));
+    notifyListeners();
+  }
+
+  List<Rec> list(String m) => data[m] ??= [];
+
+  void log(String user, String action, String desc) {
+    logs.insert(0, {'at': DateTime.now().toIso8601String(), 'user': user, 'action': action, 'desc': desc});
+    if (logs.length > 300) logs.removeLast();
+  }
+
+  void add(String m, Rec rec, {String user = 'Admin'}) {
+    rec['id'] = _id();
+    rec['createdAt'] = DateTime.now().toIso8601String();
+    rec['created_by'] ??= user;
+    list(m).insert(0, rec);
+    log(user, 'Created', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
+    _save();
+  }
+
+  void update(String m, Rec rec, {String user = 'Admin'}) {
+    log(user, 'Updated', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
+    _save();
+  }
+
+  void remove(String m, Rec rec, {String user = 'Admin'}) {
+    list(m).remove(rec);
+    bin.insert(0, {'module': m, 'deletedAt': DateTime.now().toIso8601String(), 'rec': rec});
+    log(user, 'Deleted', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
+    _save();
+  }
+
+  void restore(Rec entry) {
+    bin.remove(entry);
+    list(entry['module']).insert(0, Map<String, dynamic>.from(entry['rec']));
+    log('Admin', 'Restored', '${entry['module']}');
+    _save();
+  }
+
+  void setTarget(double v) {
+    monthlyTarget = v;
+    _save();
+  }
+
+  // ---- derived numbers for dashboard / reports
+  num _n(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
+  bool _counts(Rec d) => d['status'] == 'WON' && d['client_status'] != 'Charge Back' && d['client_status'] != 'Deactivated';
+
+  List<Rec> get deals => list('deals');
+  double get revenue => deals.where(_counts).fold(0.0, (a, d) => a + _n(d['value']));
+  int get dealsClosed => deals.where(_counts).length;
+  double get avgDeal => dealsClosed == 0 ? 0 : revenue / dealsClosed;
+
+  DateTime _date(Rec r) => DateTime.tryParse('${r['createdAt']}') ?? DateTime.now();
+
+  double revenueInMonth(DateTime m) =>
+      deals.where((d) => _counts(d) && _date(d).year == m.year && _date(d).month == m.month).fold(0.0, (a, d) => a + _n(d['value']));
+  int dealsInMonth(DateTime m) => deals.where((d) => _counts(d) && _date(d).year == m.year && _date(d).month == m.month).length;
+
+  /// Conversion = deals closed / lead transfers (from team records).
+  double get conversion {
+    final t = list('team').fold<num>(0, (a, m) => a + _n(m['transfers']));
+    return t == 0 ? 0 : (dealsClosed / t * 100).clamp(0, 100).toDouble();
+  }
+
+  /// Leaderboard rows: name, revenue, deals, goal, transfers.
+  List<Map<String, dynamic>> leaderboard({DateTime? month}) {
+    final rows = <Map<String, dynamic>>[];
+    for (final m in list('team')) {
+      final mine = deals.where((d) => _counts(d) && d['closed_by'] == m['name'] && (month == null || (_date(d).year == month.year && _date(d).month == month.month)));
+      final rev = mine.fold(0.0, (a, d) => a + _n(d['value']));
+      final tr = _n(m['transfers']);
+      rows.add({'name': m['name'], 'role': m['role'], 'revenue': rev, 'deals': mine.length, 'goal': _n(m['goal']), 'transfers': tr, 'conv': tr == 0 ? 0.0 : (mine.length / tr * 100).clamp(0, 100)});
+    }
+    rows.sort((a, b) => (b['revenue'] as double).compareTo(a['revenue'] as double));
+    return rows;
+  }
+}

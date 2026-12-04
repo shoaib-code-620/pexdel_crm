@@ -1,0 +1,278 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'access.dart';
+import 'admin.dart';
+import 'crm_store.dart';
+import 'dashboard.dart';
+import 'employee.dart';
+import 'extras.dart';
+import 'hr.dart';
+import 'models.dart';
+import 'module_screen.dart';
+import 'modules.dart';
+import 'pages.dart';
+import 'screens.dart';
+import 'store.dart';
+import 'theme.dart';
+
+class NavItem {
+  final String id, title, group;
+  final IconData icon;
+  final bool Function(AppUser u) show;
+  const NavItem(this.id, this.title, this.icon, this.group, this.show);
+}
+
+bool _p(AppUser u, String perm) => u.can(perm);
+
+/// The menu is driven by the user's permissions, like the CRM sidebar.
+final navItems = <NavItem>[
+  NavItem('dashboard', 'Overview', Icons.dashboard_outlined, 'MAIN', (u) => u.isAdmin && _p(u, 'overview')),
+  NavItem('clock', 'Overview & Clock', Icons.timer_outlined, 'MAIN', (u) => !u.isAdmin),
+  NavItem('myatt', 'My Attendance', Icons.calendar_month_outlined, 'MAIN', (u) => !u.isOwner),
+  NavItem('announcements', 'Announcements', Icons.campaign_outlined, 'MAIN', (u) => true),
+  NavItem('notifications', 'Notifications', Icons.notifications_outlined, 'MAIN', (u) => true),
+  NavItem('emails', 'Inbox & History', Icons.mail_outline, 'MAIN', (u) => _p(u, 'emails')),
+  NavItem('email_templates', 'Email Templates', Icons.description_outlined, 'MAIN', (u) => _p(u, 'email_templates')),
+  NavItem('chat', 'Team Chat', Icons.chat_bubble_outline, 'MAIN', (u) => _p(u, 'chat')),
+  NavItem('training', 'Training', Icons.school_outlined, 'MAIN', (u) => _p(u, 'training')),
+  NavItem('wallet', 'My Wallet', Icons.account_balance_wallet_outlined, 'MAIN', (u) => _p(u, 'wallet')),
+  NavItem('games', 'Games', Icons.sports_esports_outlined, 'MAIN', (u) => _p(u, 'games')),
+  NavItem('viewrec', 'Viewrec', Icons.how_to_reg_outlined, 'SALES', (u) => _p(u, 'viewrec')),
+  NavItem('deals', 'Deals & Activity', Icons.handshake_outlined, 'SALES', (u) => _p(u, 'deals')),
+  NavItem('leads', 'Leads Management', Icons.contact_phone_outlined, 'SALES', (u) => _p(u, 'leads')),
+  NavItem('transferred', 'Transferred Leads', Icons.swap_horiz, 'SALES', (u) => _p(u, 'transferred_leads')),
+  NavItem('history', 'Sales History', Icons.leaderboard_outlined, 'SALES', (u) => _p(u, 'sales_history')),
+  NavItem('team', 'Sales Team', Icons.groups_outlined, 'SALES', (u) => _p(u, 'sales_history')),
+  NavItem('tickets', 'Support Dashboard', Icons.support_agent_outlined, 'SALES', (u) => _p(u, 'support')),
+  NavItem('c_Pending Sales', 'Pending Sales', Icons.hourglass_empty, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('c_Dispatched Sales', 'Dispatched Sales', Icons.local_shipping_outlined, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('c_Active Customer', 'Active Customers', Icons.verified_user_outlined, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('c_On Hold', 'On Hold Clients', Icons.pause_circle_outline, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('c_Charge Back', 'Charge back Clients', Icons.undo, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('c_Case Study', 'Case studies', Icons.menu_book_outlined, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('c_Deactivated', 'Deactivated Customers', Icons.block, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('c_Win Back', 'Win back Customers', Icons.replay, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('attendance', 'Staff Attendance', Icons.event_available_outlined, 'HR', (u) => _p(u, 'attendance')),
+  NavItem('hr_dashboard', 'HR Dashboard', Icons.insights_outlined, 'HR', (u) => _p(u, 'hr_dashboard')),
+  NavItem('hr_employees', 'Employee Records', Icons.badge_outlined, 'HR', (u) => _p(u, 'hr_employees')),
+  NavItem('hr_leaves', 'Leave Management', Icons.event_busy_outlined, 'HR', (u) => _p(u, 'hr_leaves')),
+  NavItem('hr_work', 'Team Work Record', Icons.fact_check_outlined, 'HR', (u) => _p(u, 'hr_work_record')),
+  NavItem('hr_reports', 'Attendance Reports', Icons.grid_on_outlined, 'HR', (u) => _p(u, 'hr_reports')),
+  NavItem('hr_performance', 'JDs & KPIs', Icons.track_changes, 'HR', (u) => _p(u, 'hr_performance')),
+  NavItem('hr_settings', 'HR Settings', Icons.tune, 'HR', (u) => _p(u, 'hr_settings')),
+  NavItem('users', 'User Management', Icons.manage_accounts_outlined, 'SYSTEM', (u) => _p(u, 'users')),
+  NavItem('moments', 'Floor Decorum', Icons.self_improvement_outlined, 'SYSTEM', (u) => _p(u, 'moments')),
+  NavItem('headlines', 'News Headlines', Icons.newspaper_outlined, 'SYSTEM', (u) => _p(u, 'scoreboard_settings')),
+  NavItem('categories', 'Business Categories', Icons.category_outlined, 'SYSTEM', (u) => _p(u, 'scoreboard_settings')),
+  NavItem('states', 'States', Icons.map_outlined, 'SYSTEM', (u) => _p(u, 'scoreboard_settings')),
+  NavItem('settings', 'System Settings', Icons.settings_outlined, 'SYSTEM', (u) => _p(u, 'global_settings') || u.isAdmin),
+  NavItem('recycle', 'Recycle Bin', Icons.delete_outline, 'SYSTEM', (u) => u.isAdmin),
+  NavItem('logs', 'System Logs', Icons.history, 'SYSTEM', (u) => _p(u, 'system_logs')),
+];
+
+class AdminShell extends StatefulWidget {
+  final AppStore s;
+  final CrmStore crm;
+  const AdminShell(this.s, this.crm, {super.key});
+  @override
+  State<AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<AdminShell> {
+  String? page;
+
+  AppUser get me => widget.s.me!;
+  List<NavItem> get visible => navItems.where((n) => n.show(me)).toList();
+  String get current => (page != null && visible.any((n) => n.id == page)) ? page! : visible.first.id;
+
+  /// Four quick tabs for the bottom dock: the first permitted of these, then More.
+  List<NavItem> get dockItems {
+    const order = ['dashboard', 'clock', 'attendance', 'myatt', 'deals', 'leads', 'viewrec', 'chat'];
+    final v = visible;
+    return [for (final id in order) ...v.where((n) => n.id == id)].take(4).toList();
+  }
+
+  void go(String p) => setState(() => page = p);
+
+  ModuleScreen _mod(ModuleConfig cfg, {String? title, String? lockedStatus, String? lockedKey}) {
+    final u = me;
+    final viewOnly = u.role == 'qa' || (cfg.id == 'team' && !(u.isAdmin || u.role == 'hr' || u.role == 'floor_manager' || u.role == 'team_lead'));
+    return ModuleScreen(widget.crm, cfg, key: ValueKey('${cfg.id}$lockedStatus'), title: title, lockedStatus: lockedStatus, lockedKey: lockedKey, dyn: dynOptions(widget.s, widget.crm), who: u.name, readOnly: viewOnly);
+  }
+
+  List<Widget> _employeeExtra() {
+    final s = widget.s, crm = widget.crm, u = me;
+    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final mine = crm.list('deals').where((d) => d['created_by'] == u.name).toList();
+    final won = mine.where((d) => d['status'] == 'WON').length;
+    final vr = crm.list('viewrec').where((r) => r['created_by'] == u.name && '${r['createdAt']}'.startsWith(today)).length;
+    final goal = crm.rules['free_signups_per_day'];
+    return [
+      const SectionTitle('My day'),
+      Row(children: [
+        if (u.can('deals')) Expanded(child: Tile(color: butter, padding: const EdgeInsets.all(16), onTap: () => go('deals'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('MY DEALS', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.1)), const SizedBox(height: 10), CountText(mine.length, size: 30), Text('$won won', style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600))]))),
+        if (u.can('deals') && u.can('viewrec')) const SizedBox(width: 10),
+        if (u.can('viewrec')) Expanded(child: Tile(color: sage, padding: const EdgeInsets.all(16), onTap: () => go('viewrec'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('VIEWREC TODAY', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.1)), const SizedBox(height: 10), CountText(vr, size: 30), Text('goal $goal a day', style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600))]))),
+      ]),
+      if (s.announcements.isNotEmpty) ...[
+        const SectionTitle('Latest announcement'),
+        Tile(color: blush, onTap: () => go('announcements'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(s.announcements.first.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)), const SizedBox(height: 4), Text(s.announcements.first.body, maxLines: 3, overflow: TextOverflow.ellipsis)])),
+      ],
+    ];
+  }
+
+  Widget _page(String p) {
+    final s = widget.s, crm = widget.crm, u = me;
+    if (p.startsWith('c_')) {
+      final item = navItems.firstWhere((n) => n.id == p);
+      return _mod(Modules.deals, title: item.title, lockedStatus: p.substring(2), lockedKey: 'client_status');
+    }
+    switch (p) {
+      case 'dashboard': return DashboardScreen(s, crm, go);
+      case 'clock': return ClockScreen(s, extra: _employeeExtra());
+      case 'myatt': return MyAttendance(s);
+      case 'announcements':
+        return u.isAdmin || u.can('users') ? AdminAnnouncements(s) : Scaffold(backgroundColor: Colors.transparent, appBar: bar(s, 'Announcements'), body: AnnouncementList(s));
+      case 'notifications': return u.isAdmin ? AdminNotifications(s) : NotificationsScreen(s);
+      case 'emails': return _mod(Modules.emails);
+      case 'email_templates': return _mod(Modules.emailTemplates);
+      case 'chat': return ChatScreen(s, crm);
+      case 'training': return _mod(Modules.training);
+      case 'wallet': return WalletScreen(s);
+      case 'games': return const GamesScreen();
+      case 'viewrec': return _mod(Modules.viewrec);
+      case 'deals': return _mod(Modules.deals);
+      case 'leads': return _mod(Modules.leads);
+      case 'transferred': return _mod(Modules.transferred);
+      case 'history': return SalesHistoryScreen(crm);
+      case 'team': return _mod(Modules.team);
+      case 'tickets': return _mod(Modules.tickets);
+      case 'attendance': return StaffAttendanceScreen(s, crm);
+      case 'hr_dashboard': return HrDashboardScreen(s, crm);
+      case 'hr_employees': return EmployeeRecordsScreen(s, crm);
+      case 'hr_leaves': return _mod(Modules.leaves);
+      case 'hr_work': return WorkRecordScreen(s, crm);
+      case 'hr_reports': return ReportsScreen(s, crm);
+      case 'hr_performance': return PerformanceScreen(s, crm);
+      case 'hr_settings': return HrSettingsScreen(s, crm);
+      case 'users': return UsersScreen(s, crm);
+      case 'moments': return _mod(Modules.moments);
+      case 'headlines': return _mod(Modules.headlines);
+      case 'categories': return _mod(Modules.categories);
+      case 'states': return _mod(Modules.states);
+      case 'settings': return SettingsScreen(s, crm);
+      case 'recycle': return RecycleBinScreen(crm);
+      case 'logs': return LogsScreen(crm);
+    }
+    return const SizedBox();
+  }
+
+  Widget _tool(IconData i, String t, VoidCallback f) => InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () { Navigator.pop(context); f(); },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(children: [Icon(i, size: 20), const SizedBox(width: 14), Expanded(child: Text(t, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)))]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final cur = current;
+    final dock = dockItems;
+    final idx = dock.indexWhere((n) => n.id == cur);
+    final groups = <String, List<NavItem>>{};
+    for (final n in visible) { groups.putIfAbsent(n.group, () => []).add(n); }
+    final label = roleLabels[me.role] ?? me.role;
+    return ListenableBuilder(
+      listenable: Listenable.merge([s, widget.crm]),
+      builder: (_, __) => Scaffold(
+        key: shellKey,
+        extendBody: true,
+        drawer: Drawer(
+          backgroundColor: paper,
+          width: 330,
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.horizontal(right: Radius.circular(34))),
+          child: SafeArea(
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                child: Row(children: [
+                  Container(
+                    width: 48, height: 48, alignment: Alignment.center,
+                    decoration: BoxDecoration(color: brand, borderRadius: BorderRadius.circular(18), border: Border.all(color: ink, width: 1.5)),
+                    child: Text(s.me!.name.isEmpty ? '?' : s.me!.name[0].toUpperCase(), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.me!.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: -.3)),
+                    Text(label.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: Colors.black54)),
+                  ])),
+                ]),
+              ),
+              Expanded(
+                child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), children: [
+                  for (final g in groups.entries) ...[
+                    Padding(padding: const EdgeInsets.fromLTRB(10, 22, 10, 6), child: Text(g.key, style: const TextStyle(color: Colors.black45, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.8))),
+                    for (final n in g.value)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          Navigator.pop(context);
+                          go(n.id);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                          margin: const EdgeInsets.symmetric(vertical: 1),
+                          decoration: BoxDecoration(color: cur == n.id ? ink : Colors.transparent, borderRadius: BorderRadius.circular(16)),
+                          child: Row(children: [
+                            Icon(n.icon, size: 20, color: cur == n.id ? brand : ink),
+                            const SizedBox(width: 14),
+                            Expanded(child: Text(n.title, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: cur == n.id ? paper : ink))),
+                            if (cur == n.id) Container(width: 7, height: 7, decoration: const BoxDecoration(color: brand, shape: BoxShape.circle)),
+                          ]),
+                        ),
+                      ),
+                  ],
+                  const Padding(padding: EdgeInsets.fromLTRB(10, 22, 10, 6), child: Text('TOOLS', style: TextStyle(color: Colors.black45, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.8))),
+                  _tool(Icons.edit_note_rounded, 'Notepad', () => showNotepad(context, widget.crm)),
+                  if (me.can('moments')) _tool(Icons.campaign_rounded, 'Call the floor', () => showFloorCalls(context, widget.crm, me.name)),
+                  _tool(Icons.accessibility_new_rounded, 'Accessibility & display', () => showAccessibility(context, widget.crm)),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: ink, side: const BorderSide(color: ink, width: 1.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: s.logout, icon: const Icon(Icons.logout, size: 18), label: const Text('Sign out', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ]),
+          ),
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: Column(children: [
+            FloorBanner(widget.crm),
+            Expanded(
+              child: Builder(builder: (ctx) {
+                // keep floating buttons above the dock
+                final mq = MediaQuery.of(ctx);
+                return MediaQuery(
+                  data: mq.copyWith(padding: mq.padding.copyWith(bottom: 92), viewPadding: mq.viewPadding.copyWith(bottom: 92)),
+                  child: AnimatedSwitcher(duration: const Duration(milliseconds: 240), child: KeyedSubtree(key: ValueKey(cur), child: _page(cur))),
+                );
+              }),
+            ),
+          ]),
+        ),
+        bottomNavigationBar: Dock(
+          selected: idx < 0 ? dock.length : idx,
+          onTap: (v) => v >= dock.length ? shellKey.currentState?.openDrawer() : go(dock[v].id),
+          items: [for (final n in dock) (n.icon, n.title.split(' ').first), (Icons.apps_rounded, 'More')],
+        ),
+      ),
+    );
+  }
+}
