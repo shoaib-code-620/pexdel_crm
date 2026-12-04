@@ -46,9 +46,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                        decoration: BoxDecoration(border: Border.all(color: paper.withValues(alpha: .5)), borderRadius: BorderRadius.circular(30)),
-                        child: const Text('SYSTEMATIC IT SOLUTIONS', style: TextStyle(color: paper, fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.6)),
+                        width: 72, height: 72, padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                        child: Image.asset('assets/logo.png', fit: BoxFit.contain),
                       ),
                       const Spacer(),
                       const Text('Run the\nfloor.', style: TextStyle(color: paper, fontSize: 42, fontWeight: FontWeight.w700, height: 1, letterSpacing: -2)),
