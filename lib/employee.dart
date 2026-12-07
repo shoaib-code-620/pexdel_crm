@@ -37,11 +37,12 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(children: [
             // dark top with loud shapes
             SizedBox(
+              width: double.infinity,
               height: h * .42,
               child: Stack(children: [
                 Positioned(right: -70, top: -50, child: Container(width: 260, height: 260, decoration: const BoxDecoration(color: brand, shape: BoxShape.circle))),
-                Positioned(left: 30, bottom: 36, child: Container(width: 26, height: 26, decoration: const BoxDecoration(color: butter, shape: BoxShape.circle))),
-                Positioned(left: -30, top: h * .12, child: Container(width: 90, height: 90, decoration: BoxDecoration(border: Border.all(color: sage, width: 10), shape: BoxShape.circle))),
+                Positioned(right: 130, bottom: 34, child: Container(width: 22, height: 22, decoration: const BoxDecoration(color: butter, shape: BoxShape.circle))),
+                Positioned(right: 22, bottom: 26, child: Container(width: 78, height: 78, decoration: BoxDecoration(border: Border.all(color: sage, width: 10), shape: BoxShape.circle))),
                 SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
