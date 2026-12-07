@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'api/api_config.dart';
+import 'models.dart';
 import 'profile.dart';
 import 'screens.dart';
 import 'store.dart';
@@ -71,7 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 4),
                 const Text('Clock in, check the floor, stay in the loop.', style: TextStyle(color: Colors.black54)),
                 const SizedBox(height: 24),
-                TextField(controller: email, keyboardType: TextInputType.emailAddress, autocorrect: false, decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.alternate_email))),
+                TextField(controller: email, keyboardType: TextInputType.emailAddress, autocorrect: false, decoration: InputDecoration(labelText: ApiConfig.useApi ? 'Email or username' : 'Email', prefixIcon: Icon(Icons.alternate_email))),
                 const SizedBox(height: 12),
                 TextField(
                   controller: pw, obscureText: hide, onSubmitted: (_) => _go(),
@@ -98,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 22),
-                Center(child: Text('Demo  ·  admin@sis.com / Admin@123  ·  user@sis.com / User@123', textAlign: TextAlign.center, style: TextStyle(color: ink.withValues(alpha: .45), fontSize: 11.5, height: 1.5))),
+                if (!ApiConfig.useApi) Center(child: Text('Demo  ·  admin@sis.com / Admin@123  ·  user@sis.com / User@123', textAlign: TextAlign.center, style: TextStyle(color: ink.withValues(alpha: .45), fontSize: 11.5, height: 1.5))),
               ]),
             ),
           ]),
@@ -175,6 +177,42 @@ class _ClockScreenState extends State<ClockScreen> {
 
   String two(int n) => n.toString().padLeft(2, '0');
 
+  /// Server mode: breaks follow the office rules, so ask which one and whether it needs approval.
+  Future<void> _breakSheet() async {
+    final s = widget.s;
+    final t = s.today;
+    void say(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    if (t != null && !t.breaksAllowed) return say('Your role does not take breaks.');
+    final opts = t?.options ?? const <BreakOption>[];
+    if (opts.isEmpty) return say('No break is available right now.');
+    final pick = await showModalBottomSheet<BreakOption>(
+      context: context,
+      builder: (c) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Take a break', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.5)),
+          const SizedBox(height: 10),
+          for (final o in opts)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.free_breakfast_outlined),
+              title: Text(breakLabel(o.type), style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(!o.needsApproval || o.approval == 'approved' ? 'Start now' : o.approval == 'pending' ? 'Waiting for approval' : 'Needs approval from a closer or floor manager'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(c, o),
+            ),
+        ]),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    if (pick.needsApproval && pick.approval != 'approved') {
+      if (pick.approval == 'pending') return say('Still waiting for approval.');
+      final err = await s.requestBreakApproval(pick.type);
+      return say(err ?? 'Request sent. You can start the break once it is approved.');
+    }
+    s.startBreak(type: pick.type);
+  }
+
   Future<void> _confirmOut() async {
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -183,7 +221,7 @@ class _ClockScreenState extends State<ClockScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Clock out for the day?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.5)),
           const SizedBox(height: 6),
-          const Text('Any open break will be closed for you.', style: TextStyle(color: Colors.black54)),
+          Text(widget.s.remote ? 'End any break first.' : 'Any open break will be closed for you.', style: const TextStyle(color: Colors.black54)),
           const SizedBox(height: 20),
           Row(children: [
             Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52), foregroundColor: ink, side: const BorderSide(color: ink, width: 1.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))), onPressed: () => Navigator.pop(c, false), child: const Text('Not yet', style: TextStyle(fontWeight: FontWeight.w700)))),
@@ -252,11 +290,16 @@ class _ClockScreenState extends State<ClockScreen> {
         ),
         const SizedBox(height: 26),
         // actions
-        if (state == 0)
+        if (state == 0 && s.remote && s.today != null && !s.today!.windowOpen)
+          Tile(color: butter, child: Row(children: [
+            const Icon(Icons.lock_clock_outlined, size: 26), const SizedBox(width: 12),
+            Expanded(child: Text(s.today!.windowMessage.isNotEmpty ? s.today!.windowMessage : 'Clock in is closed right now.', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5))),
+          ]))
+        else if (state == 0)
           _big('Clock in', Icons.arrow_forward_rounded, brand, ink, () { HapticFeedback.heavyImpact(); s.clockIn(); })
         else if (state == 1)
           Row(children: [
-            Expanded(child: _big('Break', Icons.free_breakfast_outlined, butter, ink, () { HapticFeedback.mediumImpact(); s.startBreak(); }, border: true)),
+            Expanded(child: _big('Break', Icons.free_breakfast_outlined, butter, ink, () { HapticFeedback.mediumImpact(); s.remote ? _breakSheet() : s.startBreak(); }, border: true)),
             const SizedBox(width: 10),
             Expanded(child: _big('Clock out', Icons.logout_rounded, ink, paper, _confirmOut)),
           ])
@@ -271,7 +314,7 @@ class _ClockScreenState extends State<ClockScreen> {
           const SectionTitle('Today'),
           _row(Icons.login_rounded, 'Clocked in', fmt.format(a.clockIn)),
           for (var n = 0; n < a.breaks.length; n++)
-            _row(Icons.free_breakfast_outlined, 'Break ${n + 1}', '${fmt.format(a.breaks[n].start)} – ${a.breaks[n].end == null ? 'now' : fmt.format(a.breaks[n].end!)}  ·  ${fmtDur(a.breaks[n].duration)}'),
+            _row(Icons.free_breakfast_outlined, a.breaks[n].type.isEmpty ? 'Break ${n + 1}' : a.breaks[n].label, '${fmt.format(a.breaks[n].start)} – ${a.breaks[n].end == null ? 'now' : fmt.format(a.breaks[n].end!)}  ·  ${fmtDur(a.breaks[n].duration)}'),
           if (a.clockOut != null) _row(Icons.logout_rounded, 'Clocked out', fmt.format(a.clockOut!)),
           _row(Icons.timelapse_rounded, 'Total break', fmtDur(a.breakTime)),
         ],

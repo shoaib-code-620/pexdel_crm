@@ -63,7 +63,7 @@ class _StaffAttendanceState extends State<StaffAttendanceScreen> {
                   ['Employee', 'Salary', 'Present', 'Late', 'Half days', 'Absent', 'Leave', 'Deduction days', 'Net pay'],
                   for (final e in stats.entries) [e.key.name, e.value.salary.round(), e.value.present, e.value.late, e.value.halfDays, e.value.absent, e.value.leaveDays, e.value.deductionDays, e.value.net.round()],
                 ]),
-          itemBuilder: (_) => const [PopupMenuItem(value: 'att', child: Text('Copy attendance (CSV)')), PopupMenuItem(value: 'pay', child: Text('Copy salary sheet (CSV)'))],
+          itemBuilder: (_) => [const PopupMenuItem(value: 'att', child: Text('Copy attendance (CSV)')), const PopupMenuItem(value: 'pay', child: Text('Copy salary sheet (CSV)'))],
         ),
       ]),
       body: RefreshIndicator(color: brand, onRefresh: () => s.refresh(quiet: false), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
@@ -91,7 +91,7 @@ class _StaffAttendanceState extends State<StaffAttendanceScreen> {
         Row(children: [for (final w in [tile('Logs', list.length, card), tile('Working', working, sage), tile('Break', onBreak, butter), tile('Out', out, ink, fg: paper)]) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: w))]),
         const SizedBox(height: 6),
         if (list.isEmpty) const EmptyState(Icons.event_busy_outlined, 'No attendance records for this selection.'),
-        for (final a in list) AttendanceTile(a, name: s.users.where((u) => u.id == a.userId).firstOrNull?.name ?? '?'),
+        for (final a in list) AttendanceTile(a, name: a.userName.isNotEmpty ? a.userName : (s.users.where((u) => u.id == a.userId).firstOrNull?.name ?? '?')),
         // ── salary
         SectionTitle('Salary for ${DateFormat('MMMM yyyy').format(month)}'),
         Row(children: [

@@ -28,6 +28,7 @@ class AppStore extends ChangeNotifier {
   ApiService? api;
   List<Map<String, dynamic>> _queue = []; // attendance actions made offline, sent when back online
   bool syncing = false;
+  TodayInfo? today; // clock-in window, shift and break options from the server
   DateTime? lastSync;
 
   /// Shows a message to the user (set by main.dart).
@@ -118,7 +119,7 @@ class AppStore extends ChangeNotifier {
 
   /// Returns an error message, or null when the password was changed.
   Future<String?> changePassword(String current, String next) async {
-    if (next.length < 6) return 'Use at least 6 characters';
+    if (next.length < (remote ? 8 : 6)) return 'Use at least ${remote ? 8 : 6} characters';
     if (remote) {
       try {
         await api!.changePassword(current, next);
@@ -149,13 +150,29 @@ class AppStore extends ChangeNotifier {
       await _flushQueue();
       final today = dayKey(DateTime.now());
       final from = dayKey(DateTime.now().subtract(const Duration(days: 62)));
-      final mine = await api!.attendance(from: from, to: today, userId: me!.id);
+      final mine = await api!.attendance(from: from, to: today);
       attendance.removeWhere((a) => a.userId == me!.id);
       attendance.addAll(mine);
-      if (me!.can('attendance') || me!.isAdmin) {
-        final all = await api!.attendance(date: today);
-        attendance.removeWhere((a) => a.userId != me!.id && a.date == today);
-        attendance.addAll(all.where((a) => a.userId != me!.id));
+      if (!me!.isOwner) {
+        try {
+          this.today = await api!.today();
+        } on ApiException catch (e) {
+          if (e.unauthorized) rethrow;
+        }
+      }
+      if (me!.can('attendance')) {
+        try {
+          final all = await api!.attendance(from: today, to: today, all: true);
+          attendance.removeWhere((a) => a.userId != me!.id);
+          for (final a in all.where((a) => a.userId != me!.id)) {
+            attendance.add(a);
+            if (a.userName.isNotEmpty && !users.any((u) => u.id == a.userId)) {
+              users.add(AppUser(id: a.userId, name: a.userName, email: '', password: '', role: 'agent', strict: true));
+            }
+          }
+        } on ApiException catch (e) {
+          if (e.unauthorized) rethrow;
+        }
       }
       announcements = await api!.announcements();
       final mineRead = me!.id;
@@ -163,7 +180,7 @@ class AppStore extends ChangeNotifier {
         if (n.readBy.isNotEmpty) n.readBy = [mineRead];
         return n;
       }).toList();
-      if (me!.can('users') || me!.isAdmin) {
+      if (me!.can('users')) {
         try {
           final list = await api!.users();
           users = [...list.where((u) => u.id != me!.id), me!];
@@ -188,7 +205,7 @@ class AppStore extends ChangeNotifier {
         switch (q['type']) {
           case 'clock_in': await api!.clockIn(at);
           case 'clock_out': await api!.clockOut(at);
-          case 'break_start': await api!.startBreak(at);
+          case 'break_start': await api!.startBreak('${q['btype'] ?? 'half_1'}', at);
           case 'break_end': await api!.endBreak(at);
         }
       } on ApiException catch (e) {
@@ -202,7 +219,7 @@ class AppStore extends ChangeNotifier {
 
   /// Apply an attendance action on the phone straight away, then confirm it with the server.
   /// If there is no connection it is kept and sent later with the time it really happened.
-  Future<void> _act(String type, void Function() local, Future<void> Function(DateTime at) call) async {
+  Future<void> _act(String type, void Function() local, Future<void> Function(DateTime at) call, {Map<String, dynamic>? extra}) async {
     local();
     _save();
     if (!remote) return;
@@ -212,7 +229,7 @@ class AppStore extends ChangeNotifier {
       await call(at);
     } on ApiException catch (e) {
       if (e.network) {
-        _queue.add({'type': type, 'at': at.toIso8601String()});
+        _queue.add({'type': type, 'at': at.toIso8601String(), ...?extra});
         _saveQueue();
         onError?.call('No connection. Saved on this phone and it will be sent when you are online.');
         return;
@@ -278,11 +295,24 @@ class AppStore extends ChangeNotifier {
     return true;
   }
 
-  Future<void> startBreak() async {
+  /// [type] is short_1 / half_1 ... (required by the server, ignored for local-only use).
+  Future<void> startBreak({String type = 'half_1'}) async {
     final a = todayFor(me!.id);
     if (a == null || a.clockOut != null || a.onBreak) return;
-    await _act('break_start', () => a.breaks.add(BreakEntry(DateTime.now())), (at) => api!.startBreak());
+    await _act('break_start', () => a.breaks.add(BreakEntry(DateTime.now(), null, remote ? type : '')), (at) => api!.startBreak(type, remote ? null : at), extra: {'btype': type});
     if (remindersOn) Reminders.scheduleBreakOver(breakLimit()).catchError((_) {});
+  }
+
+  /// Ask a manager to approve a short break. Returns an error message or null.
+  Future<String?> requestBreakApproval(String type) async {
+    if (!remote) return null;
+    try {
+      await api!.breakAppeal(type);
+      await refresh();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    }
   }
 
   Future<void> endBreak() async {

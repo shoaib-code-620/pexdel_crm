@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'access.dart';
+import 'api/api_config.dart';
 import 'admin.dart';
 import 'crm_store.dart';
 import 'dashboard.dart';
@@ -29,7 +30,7 @@ bool _p(AppUser u, String perm) => u.can(perm);
 /// The menu is driven by the user's permissions, like the CRM sidebar.
 final navItems = <NavItem>[
   NavItem('dashboard', 'Overview', Icons.dashboard_outlined, 'MAIN', (u) => u.isAdmin && _p(u, 'overview')),
-  NavItem('clock', 'Overview & Clock', Icons.timer_outlined, 'MAIN', (u) => !u.isAdmin),
+  NavItem('clock', 'Overview & Clock', Icons.timer_outlined, 'MAIN', (u) => ApiConfig.useApi ? !u.isOwner : !u.isAdmin),
   NavItem('myatt', 'My Attendance', Icons.calendar_month_outlined, 'MAIN', (u) => !u.isOwner),
   NavItem('profile', 'My Profile', Icons.person_outline, 'MAIN', (u) => true),
   NavItem('announcements', 'Announcements', Icons.campaign_outlined, 'MAIN', (u) => true),
@@ -85,6 +86,10 @@ class _AdminShellState extends State<AdminShell> {
   String? page;
 
   AppUser get me => widget.s.me!;
+  /// Sections already connected to the server. With the server on, every other section still works,
+  /// but its data stays on this phone only until its API batch is live, so it carries a LOCAL tag.
+  static const _live = {'clock', 'myatt', 'announcements', 'notifications', 'profile', 'attendance'};
+  bool _local(String id) => ApiConfig.useApi && !_live.contains(id);
   List<NavItem> get visible => navItems.where((n) => n.show(me)).toList();
   String get current => (page != null && visible.any((n) => n.id == page)) ? page! : visible.first.id;
 
@@ -188,7 +193,7 @@ class _AdminShellState extends State<AdminShell> {
     final idx = dock.indexWhere((n) => n.id == cur);
     final groups = <String, List<NavItem>>{};
     for (final n in visible) { groups.putIfAbsent(n.group, () => []).add(n); }
-    final label = roleLabels[me.role] ?? me.role;
+    final label = me.roleLabel.isNotEmpty ? me.roleLabel : (roleLabels[me.role] ?? me.role);
     return ListenableBuilder(
       listenable: Listenable.merge([s, widget.crm]),
       builder: (_, __) => Scaffold(
@@ -234,6 +239,12 @@ class _AdminShellState extends State<AdminShell> {
                             Icon(n.icon, size: 20, color: cur == n.id ? brand : ink),
                             const SizedBox(width: 14),
                             Expanded(child: Text(n.title, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: cur == n.id ? paper : ink))),
+                            if (_local(n.id)) Container(
+                              margin: const EdgeInsets.only(right: 8),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(color: cur == n.id ? paper.withValues(alpha: .2) : butter, borderRadius: BorderRadius.circular(8)),
+                              child: Text('LOCAL', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6, color: cur == n.id ? paper : ink)),
+                            ),
                             if (cur == n.id) Container(width: 7, height: 7, decoration: const BoxDecoration(color: brand, shape: BoxShape.circle)),
                           ]),
                         ),
@@ -249,7 +260,7 @@ class _AdminShellState extends State<AdminShell> {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: ink, side: const BorderSide(color: ink, width: 1.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-                  onPressed: s.logout, icon: const Icon(Icons.logout, size: 18), label: const Text('Sign out', style: TextStyle(fontWeight: FontWeight.w700)),
+                  onPressed: () { Navigator.pop(context); s.logout(); }, icon: const Icon(Icons.logout, size: 18), label: const Text('Sign out', style: TextStyle(fontWeight: FontWeight.w700)),
                 ),
               ),
             ]),

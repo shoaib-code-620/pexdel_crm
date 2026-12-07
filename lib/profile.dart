@@ -122,7 +122,7 @@ class ProfileScreen extends StatelessWidget {
               const SizedBox(width: 14),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(u.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.3)),
-                Text(roleLabels[u.role] ?? u.role, style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600)),
+                Text(u.roleLabel.isNotEmpty ? u.roleLabel : (roleLabels[u.role] ?? u.role), style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600)),
               ])),
             ]),
           ),

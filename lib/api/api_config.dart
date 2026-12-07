@@ -15,7 +15,7 @@ class ApiConfig {
   static String authValue(String token) => 'Bearer $token';
 }
 
-/// Endpoint paths relative to baseUrl. All placeholders: confirm against the API docs.
+/// Endpoint paths relative to baseUrl, as in the developer's openapi.yaml (batch 1).
 class Endpoints {
   static const login = '/auth/login';
   static const logout = '/auth/logout';
@@ -31,12 +31,15 @@ class Endpoints {
   static const breakStart = '/attendance/break/start'; // POST
   static const breakEnd = '/attendance/break/end'; // POST
   static const attendanceMine = '/attendance'; // GET ?from&to&user_id
-  static const attendanceAll = '/attendance'; // GET admin, ?date=&user_id=
+  static const breakAppeal = '/attendance/break/appeal'; // POST {type}
+  static const attendanceSummary = '/attendance/summary'; // GET ?month&user_id
 
   static const announcements = '/announcements'; // GET list, POST create
   static String announcement(String id) => '/announcements/$id'; // DELETE
 
-  static const notifications = '/notifications'; // GET mine, POST send (admin)
+  static const notifications = '/notifications'; // GET mine
+  static const sendNotification = '/admin/notifications/send'; // POST {title, message, user_id?}
+  static const logoutAll = '/auth/logout-all';
   static const notificationsReadAll = '/notifications/read'; // POST
 
   static const deviceToken = '/devices'; // POST register push token

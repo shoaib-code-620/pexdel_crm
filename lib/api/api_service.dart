@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import '../models.dart';
 import 'api_client.dart';
 import 'api_config.dart';
@@ -20,8 +21,13 @@ class ApiService {
 
   // ---- auth
   /// Returns the signed-in user (with their permission keys) and stores the token.
-  Future<AppUser> login(String email, String password) async {
-    final r = _d(await c.post(Endpoints.login, {'email': email, 'password': password}));
+  Future<AppUser> login(String login, String password) async {
+    final r = _d(await c.post(Endpoints.login, {
+      'login': login,
+      'password': password,
+      'device_name': 'SIS CRM app',
+      'platform': Platform.isIOS ? 'ios' : 'android',
+    }));
     final token = (r is Map ? (r['token'] ?? r['access_token']) : null)?.toString();
     if (token == null) throw ApiException('Login response had no token');
     await c.setToken(token);
@@ -41,45 +47,78 @@ class ApiService {
     }
   }
 
-  Future<void> changePassword(String current, String next) =>
-      c.post(Endpoints.changePassword, {'current_password': current, 'password': next, 'password_confirmation': next});
-
-  // ---- users (admin)
+  // ---- users (admin; not in batch 1 yet)
   Future<List<AppUser>> users() async => _list(await c.get(Endpoints.users)).map((j) => _user(j, j['permissions'])).toList();
 
   // ---- attendance (the server records the time; occurredAt is only sent for actions queued offline)
-  Map<String, dynamic>? _at(DateTime? at) => at == null ? null : {'occurred_at': at.toUtc().toIso8601String()};
+  Map<String, dynamic> _at(DateTime? at, [Map<String, dynamic>? more]) =>
+      {if (at != null) 'occurred_at': _iso(at), ...?more};
+
+  /// ISO-8601 with the phone's offset, e.g. 2026-12-07T19:05:00+05:00.
+  String _iso(DateTime t) {
+    final l = t.toLocal();
+    final o = l.timeZoneOffset;
+    final sign = o.isNegative ? '-' : '+';
+    String two(int n) => n.toString().padLeft(2, '0');
+    final d = '${l.year}-${two(l.month)}-${two(l.day)}T${two(l.hour)}:${two(l.minute)}:${two(l.second)}';
+    return '$d$sign${two(o.inHours.abs())}:${two(o.inMinutes.abs() % 60)}';
+  }
+
   Future<void> clockIn([DateTime? at]) => c.post(Endpoints.clockIn, _at(at));
   Future<void> clockOut([DateTime? at]) => c.post(Endpoints.clockOut, _at(at));
-  Future<void> startBreak([DateTime? at]) => c.post(Endpoints.breakStart, _at(at));
+  Future<void> startBreak(String type, [DateTime? at]) => c.post(Endpoints.breakStart, _at(at, {'type': type}));
   Future<void> endBreak([DateTime? at]) => c.post(Endpoints.breakEnd, _at(at));
+  Future<void> breakAppeal(String type) => c.post(Endpoints.breakAppeal, {'type': type});
 
-  Future<List<Attendance>> attendance({String? from, String? to, String? userId, String? date}) async => _list(await c.get(
+  /// Clock-in window, shift and which breaks are allowed right now.
+  Future<TodayInfo> today() async {
+    final r = _d(await c.get(Endpoints.attendanceToday));
+    if (r is! Map) return TodayInfo();
+    final w = r['clock_window'] is Map ? r['clock_window'] as Map : const {};
+    final b = r['breaks'] is Map ? r['breaks'] as Map : const {};
+    final sh = r['shift'] is Map ? r['shift'] as Map : const {};
+    DateTime? t(dynamic v) => v == null ? null : DateTime.tryParse('$v')?.toLocal();
+    return TodayInfo(
+      state: '${r['state'] ?? ''}',
+      windowOpen: w['open'] != false,
+      windowMessage: '${w['message'] ?? ''}',
+      opensAt: t(w['opens_at']), closesAt: t(w['closes_at']), autoClockOutAt: t(r['auto_clock_out_at']),
+      shiftName: '${sh['name'] ?? ''}',
+      breaksAllowed: b['allowed'] != false,
+      options: [for (final o in (b['next_options'] as List? ?? const [])) BreakOption('${o['type']}', o['needs_approval'] == true, o['approval']?.toString())],
+    );
+  }
+
+  /// Mine by default. [all] lists everyone (needs the attendance permission).
+  Future<List<Attendance>> attendance({String? from, String? to, bool all = false}) async => _list(await c.get(
         Endpoints.attendanceMine,
-        query: {if (from != null) 'from': from, if (to != null) 'to': to, if (userId != null) 'user_id': userId, if (date != null) 'date': date},
+        query: {if (from != null) 'from': from, if (to != null) 'to': to, if (all) 'scope': 'all', 'per_page': '100'},
       )).map(_attendance).toList();
 
   // ---- announcements
-  Future<List<Announcement>> announcements() async => _list(await c.get(Endpoints.announcements)).map(_announcement).toList();
-  Future<void> postAnnouncement(String title, String body) => c.post(Endpoints.announcements, {'title': title, 'body': body});
+  Future<List<Announcement>> announcements() async => _list(await c.get(Endpoints.announcements, query: {'per_page': '50'})).map(_announcement).toList();
+  Future<void> postAnnouncement(String title, String body) => c.post(Endpoints.announcements, {'title': title, 'body': body, 'notify': true});
   Future<void> deleteAnnouncement(String id) => c.delete(Endpoints.announcement(id));
 
   // ---- notifications
-  Future<List<AppNotification>> notifications() async => _list(await c.get(Endpoints.notifications)).map(_notification).toList();
+  Future<List<AppNotification>> notifications() async => _list(await c.get(Endpoints.notifications, query: {'per_page': '50'})).map(_notification).toList();
   Future<void> sendNotification(String title, String body, {String? toUserId}) =>
-      c.post(Endpoints.notifications, {'title': title, 'body': body, if (toUserId != null) 'user_id': toUserId});
-  Future<void> markAllRead() => c.post(Endpoints.notificationsReadAll);
+      c.post(Endpoints.sendNotification, {'title': title, 'message': body, if (toUserId != null) 'user_id': int.tryParse(toUserId) ?? toUserId});
+  Future<void> markAllRead() => c.post(Endpoints.notificationsReadAll, {'all': true});
+
+  Future<void> changePassword(String current, String next) =>
+      c.post(Endpoints.changePassword, {'current_password': current, 'password': next, 'password_confirmation': next});
 
   /// Register this phone's FCM token so the backend can push to it.
   Future<void> registerDevice(String fcmToken, String platform) =>
-      c.post(Endpoints.deviceToken, {'token': fcmToken, 'platform': platform});
+      c.post(Endpoints.deviceToken, {'fcm_token': fcmToken, 'platform': platform, 'app_version': '1.0.0'});
 
   // ---- JSON -> model mapping (the only place field names matter)
   AppUser _user(dynamic j, [dynamic perms]) => AppUser(
         id: '${j['id']}', name: '${j['name']}', email: '${j['email'] ?? ''}', password: '',
-        role: '${j['role'] ?? 'agent'}',
+        role: '${j['role'] ?? 'agent'}', roleLabel: '${j['role_label'] ?? ''}', strict: true,
         username: '${j['username'] ?? ''}', designation: '${j['designation'] ?? ''}', department: '${j['department'] ?? ''}',
-        contact: '${j['contact'] ?? ''}', joining: '${j['joining'] ?? ''}', employment: '${j['employment'] ?? 'Probation'}',
+        contact: '${j['contact'] ?? ''}', joining: '${j['joining'] ?? ''}', employment: '',
         disableMessage: '${j['disable_message'] ?? ''}',
         salary: double.tryParse('${j['salary'] ?? 0}') ?? 0,
         active: j['active'] == null ? true : (j['active'] == true || j['active'] == 1),
@@ -88,11 +127,12 @@ class ApiService {
 
   Attendance _attendance(dynamic j) => Attendance(
         id: '${j['id']}', userId: '${j['user_id']}',
+        userName: '${j['user_name'] ?? (j['user'] is Map ? j['user']['name'] : '') ?? ''}',
         date: '${j['date']}'.substring(0, 10),
         clockIn: DateTime.parse('${j['clock_in']}').toLocal(),
         clockOut: j['clock_out'] == null ? null : DateTime.parse('${j['clock_out']}').toLocal(),
         breaks: ((j['breaks'] ?? []) as List)
-            .map((b) => BreakEntry(DateTime.parse('${b['start']}').toLocal(), b['end'] == null ? null : DateTime.parse('${b['end']}').toLocal()))
+            .map((b) => BreakEntry(DateTime.parse('${b['start']}').toLocal(), b['end'] == null ? null : DateTime.parse('${b['end']}').toLocal(), '${b['type'] ?? ''}'))
             .toList(),
       );
 
@@ -101,7 +141,7 @@ class ApiService {
         createdAt: DateTime.parse('${j['created_at']}').toLocal());
 
   AppNotification _notification(dynamic j) => AppNotification(
-        id: '${j['id']}', title: '${j['title']}', body: '${j['body'] ?? ''}',
+        id: '${j['id']}', title: '${j['title']}', body: '${j['message'] ?? j['body'] ?? ''}',
         toUserId: j['user_id']?.toString(), createdAt: DateTime.parse('${j['created_at']}').toLocal(),
         readBy: (j['read'] == true || j['read_at'] != null) ? ['me'] : []);
 }
