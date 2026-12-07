@@ -129,6 +129,33 @@ Deactivated, Win Back). Field names, statuses and validation exactly as the CRM 
 3. **Stage 3:** HR (leaves, reports, settings, KPIs), user management, chat, floor calls, recycle
    bin, logs, then production go-live.
 
+## 6b. URGENT: minimum to go live for office use (needed first)
+We want employees using the app for attendance as soon as possible. Please deliver this subset first,
+even before everything else:
+1. Staging or production base URL (HTTPS) and `POST /auth/login`, `POST /auth/logout`, `GET /me`.
+2. `POST /attendance/clock-in`, `/clock-out`, `/break/start`, `/break/end`, `GET /attendance/today`,
+   `GET /attendance?from&to&user_id`.
+3. `GET/POST/DELETE /announcements`, `GET /notifications`, `POST /notifications/read`.
+4. `POST /devices` (push token registration).
+A working reference of exactly these endpoints is in `tools/fake_server.dart` in the repository
+(run `dart run tools/fake_server.dart`). Please match its request and response shapes, or tell us
+what differs. Once these exist we only change the base URL and build.
+
+## 6c. Details the app already relies on
+- Envelope: `{ "ok": true, "data": ..., "message": "" }`; errors `{ "ok": false, "message": "...",
+  "errors": { "field": ["..."] } }` with 401 (expired token), 403 (no permission), 422 (validation).
+- Offline actions: when the phone has no signal, clock/break actions are queued and sent later with
+  `occurred_at` (ISO-8601, UTC) in the body. Please accept `occurred_at` on the four attendance POSTs
+  and store it as the real time (reject only if it is in the future or older than 24 hours).
+  Duplicate or out-of-order requests should return 422 with a clear message, not 500.
+- Token: sent as `Authorization: Bearer <token>`. On 401 the app signs the user out.
+- Attendance record shape: `{ id, user_id, date, clock_in, clock_out, breaks: [{start, end}] }`
+  with ISO-8601 timestamps.
+- Games and team scoreboard (low priority, after Stage 2): `GET /scores` (leaderboard),
+  `POST /scores` (`{ game, points, level }`), and `GET/POST /team-rush` for the shared team game.
+- Base URL and flags are build-time only: `--dart-define=USE_API=true
+  --dart-define=API_BASE_URL=https://.../api/v1`.
+
 ## 7. What we need back
 - Staging URL and test logins for all roles
 - API documentation
