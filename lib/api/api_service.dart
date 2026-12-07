@@ -2,28 +2,36 @@ import '../models.dart';
 import 'api_client.dart';
 import 'api_config.dart';
 
-/// One typed method per backend action. Request fields and the JSON parsing
-/// below are ASSUMPTIONS: adjust them to the real API docs. The screens never
-/// see raw JSON, so nothing outside this file needs to change.
+/// One typed method per backend action. Field names and JSON shapes follow the contract in
+/// DEVELOPER_PROMPT.md. When the real API docs arrive, only this file should need changes:
+/// the screens never see raw JSON.
 class ApiService {
   ApiService(this.c);
   final ApiClient c;
 
-  // Unwrap `{ "data": ... }` if the backend wraps responses, otherwise use as is.
+  /// Unwrap `{ "ok": true, "data": ... }` (or a bare `{ "data": ... }`), otherwise use as is.
   dynamic _d(dynamic r) => r is Map && r.containsKey('data') ? r['data'] : r;
-  List _list(dynamic r) => (_d(r) as List?) ?? [];
-
-  // ---- auth
-  /// Returns the signed-in user and stores the token.
-  Future<AppUser> login(String email, String password) async {
-    final r = await c.post(Endpoints.login, {'email': email, 'password': password});
-    final token = (r['token'] ?? r['access_token'] ?? _d(r)?['token'])?.toString();
-    if (token == null) throw ApiException('Login response had no token');
-    await c.setToken(token);
-    return _user(r['user'] ?? _d(r)['user']);
+  List _list(dynamic r) {
+    final d = _d(r);
+    if (d is List) return d;
+    if (d is Map && d['items'] is List) return d['items'] as List;
+    return [];
   }
 
-  Future<AppUser> me() async => _user(_d(await c.get(Endpoints.me)));
+  // ---- auth
+  /// Returns the signed-in user (with their permission keys) and stores the token.
+  Future<AppUser> login(String email, String password) async {
+    final r = _d(await c.post(Endpoints.login, {'email': email, 'password': password}));
+    final token = (r is Map ? (r['token'] ?? r['access_token']) : null)?.toString();
+    if (token == null) throw ApiException('Login response had no token');
+    await c.setToken(token);
+    return _user(r['user'], r['permissions']);
+  }
+
+  Future<AppUser> me() async {
+    final r = _d(await c.get(Endpoints.me));
+    return _user(r['user'] ?? r, r['permissions']);
+  }
 
   Future<void> logout() async {
     try {
@@ -34,34 +42,18 @@ class ApiService {
   }
 
   // ---- users (admin)
-  Future<List<AppUser>> users() async => _list(await c.get(Endpoints.users)).map(_user).toList();
+  Future<List<AppUser>> users() async => _list(await c.get(Endpoints.users)).map((j) => _user(j, j['permissions'])).toList();
 
-  Future<void> createUser(AppUser u) => c.post(Endpoints.users, {
-        'name': u.name, 'email': u.email, 'password': u.password, 'role': u.role, 'salary': u.salary, 'active': u.active,
-      });
+  // ---- attendance (the server records the time; occurredAt is only sent for actions queued offline)
+  Map<String, dynamic>? _at(DateTime? at) => at == null ? null : {'occurred_at': at.toUtc().toIso8601String()};
+  Future<void> clockIn([DateTime? at]) => c.post(Endpoints.clockIn, _at(at));
+  Future<void> clockOut([DateTime? at]) => c.post(Endpoints.clockOut, _at(at));
+  Future<void> startBreak([DateTime? at]) => c.post(Endpoints.breakStart, _at(at));
+  Future<void> endBreak([DateTime? at]) => c.post(Endpoints.breakEnd, _at(at));
 
-  Future<void> updateUser(AppUser u) => c.put(Endpoints.user(u.id), {
-        'name': u.name, 'email': u.email, 'password': u.password, 'role': u.role, 'salary': u.salary, 'active': u.active,
-      });
-
-  Future<void> deleteUser(String id) => c.delete(Endpoints.user(id));
-
-  // ---- attendance
-  Future<Attendance?> today() async {
-    final r = _d(await c.get(Endpoints.attendanceToday));
-    return r == null ? null : _attendance(r);
-  }
-
-  Future<void> clockIn() => c.post(Endpoints.clockIn);
-  Future<void> clockOut() => c.post(Endpoints.clockOut);
-  Future<void> startBreak() => c.post(Endpoints.breakStart);
-  Future<void> endBreak() => c.post(Endpoints.breakEnd);
-
-  Future<List<Attendance>> myAttendance() async => _list(await c.get(Endpoints.attendanceMine)).map(_attendance).toList();
-
-  Future<List<Attendance>> allAttendance({String? date, String? userId}) async => _list(await c.get(
-        Endpoints.attendanceAll,
-        query: {if (date != null) 'date': date, if (userId != null) 'user_id': userId},
+  Future<List<Attendance>> attendance({String? from, String? to, String? userId, String? date}) async => _list(await c.get(
+        Endpoints.attendanceMine,
+        query: {if (from != null) 'from': from, if (to != null) 'to': to, if (userId != null) 'user_id': userId, if (date != null) 'date': date},
       )).map(_attendance).toList();
 
   // ---- announcements
@@ -80,11 +72,15 @@ class ApiService {
       c.post(Endpoints.deviceToken, {'token': fcmToken, 'platform': platform});
 
   // ---- JSON -> model mapping (the only place field names matter)
-  AppUser _user(dynamic j) => AppUser(
-        id: '${j['id']}', name: '${j['name']}', email: '${j['email']}', password: '',
-        role: '${j['role']}'.toLowerCase().contains('admin') ? 'admin' : 'employee',
+  AppUser _user(dynamic j, [dynamic perms]) => AppUser(
+        id: '${j['id']}', name: '${j['name']}', email: '${j['email'] ?? ''}', password: '',
+        role: '${j['role'] ?? 'agent'}',
+        username: '${j['username'] ?? ''}', designation: '${j['designation'] ?? ''}', department: '${j['department'] ?? ''}',
+        contact: '${j['contact'] ?? ''}', joining: '${j['joining'] ?? ''}', employment: '${j['employment'] ?? 'Probation'}',
+        disableMessage: '${j['disable_message'] ?? ''}',
         salary: double.tryParse('${j['salary'] ?? 0}') ?? 0,
         active: j['active'] == null ? true : (j['active'] == true || j['active'] == 1),
+        perms: [for (final p in (perms ?? j['permissions'] ?? const []) as List) '$p'],
       );
 
   Attendance _attendance(dynamic j) => Attendance(

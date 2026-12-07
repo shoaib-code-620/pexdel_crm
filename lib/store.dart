@@ -3,6 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'access.dart';
+import 'api/api_client.dart';
+import 'api/api_config.dart';
+import 'api/api_service.dart';
 import 'models.dart';
 
 String dayKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
@@ -18,6 +21,17 @@ class AppStore extends ChangeNotifier {
   List<AppNotification> notifications = [];
   AppUser? me;
 
+  // ---- backend (only used when built with --dart-define=USE_API=true)
+  bool get remote => ApiConfig.useApi;
+  ApiClient? _client;
+  ApiService? api;
+  List<Map<String, dynamic>> _queue = []; // attendance actions made offline, sent when back online
+  bool syncing = false;
+  DateTime? lastSync;
+
+  /// Shows a message to the user (set by main.dart).
+  void Function(String message)? onError;
+
   /// Hook for a push provider (FCM). Called whenever a notification is created.
   void Function(AppNotification n)? onPush;
 
@@ -29,7 +43,19 @@ class AppStore extends ChangeNotifier {
     attendance = read('att', Attendance.fromJson);
     announcements = read('ann', Announcement.fromJson);
     notifications = read('notif', AppNotification.fromJson);
-    if (users.isEmpty) {
+    if (remote) {
+      _client = ApiClient();
+      await _client!.loadToken();
+      api = ApiService(_client!);
+      _client!.onUnauthorized = () {
+        if (me != null) {
+          logout(callApi: false);
+          onError?.call('Your session expired. Please sign in again.');
+        }
+      };
+      _queue = (jsonDecode(_p.getString('queue') ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    }
+    if (users.isEmpty && !remote) {
       users = [
         AppUser(id: 'u1', name: 'Owner', email: 'admin@sis.com', password: 'Admin@123', role: 'superadmin', username: 'owner'),
         AppUser(id: 'u2', name: 'Demo Employee', email: 'user@sis.com', password: 'User@123', role: 'agent', salary: 50000, username: 'demo', designation: 'Sales Agent', department: 'Sales', joining: '2026-06-01', perms: defaultPerms('agent')),
@@ -49,7 +75,9 @@ class AppStore extends ChangeNotifier {
     if (migrated) _save();
     final id = _p.getString('me');
     me = users.where((u) => u.id == id).firstOrNull;
+    if (remote && !(_client?.hasToken ?? false)) me = null;
     notifyListeners();
+    if (remote && me != null) refresh();
   }
 
   void _save() {
@@ -63,7 +91,21 @@ class AppStore extends ChangeNotifier {
   String _id() => DateTime.now().microsecondsSinceEpoch.toString();
 
   // ---- auth
-  String? login(String email, String pw) {
+  Future<String?> login(String email, String pw) async {
+    if (remote) {
+      try {
+        final u = await api!.login(email.trim(), pw);
+        users.removeWhere((x) => x.id == u.id);
+        users.add(u);
+        me = u;
+        _p.setString('me', u.id);
+        _save();
+        await refresh();
+        return null;
+      } on ApiException catch (e) {
+        return e.message;
+      }
+    }
     final u = users.where((u) => u.email.toLowerCase() == email.trim().toLowerCase() && u.password == pw).firstOrNull;
     if (u == null) return 'Wrong email or password';
     if (!u.active) return u.disableMessage.isNotEmpty ? u.disableMessage : 'This account is deactivated';
@@ -73,10 +115,94 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
-  void logout() {
+  void logout({bool callApi = true}) {
+    if (remote && callApi) api?.logout().catchError((_) {});
     me = null;
     _p.remove('me');
     notifyListeners();
+  }
+
+  // ---- sync with the backend
+  /// Pull the latest attendance, announcements and notifications. Safe to call often.
+  Future<void> refresh({bool quiet = true}) async {
+    if (!remote || me == null || syncing) return;
+    syncing = true;
+    try {
+      await _flushQueue();
+      final today = dayKey(DateTime.now());
+      final from = dayKey(DateTime.now().subtract(const Duration(days: 62)));
+      final mine = await api!.attendance(from: from, to: today, userId: me!.id);
+      attendance.removeWhere((a) => a.userId == me!.id);
+      attendance.addAll(mine);
+      if (me!.can('attendance') || me!.isAdmin) {
+        final all = await api!.attendance(date: today);
+        attendance.removeWhere((a) => a.userId != me!.id && a.date == today);
+        attendance.addAll(all.where((a) => a.userId != me!.id));
+      }
+      announcements = await api!.announcements();
+      final mineRead = me!.id;
+      notifications = (await api!.notifications()).map((n) {
+        if (n.readBy.isNotEmpty) n.readBy = [mineRead];
+        return n;
+      }).toList();
+      if (me!.can('users') || me!.isAdmin) {
+        try {
+          final list = await api!.users();
+          users = [...list.where((u) => u.id != me!.id), me!];
+        } on ApiException {/* not allowed to list users */}
+      }
+      lastSync = DateTime.now();
+      _save();
+    } on ApiException catch (e) {
+      if (!quiet && !e.unauthorized) onError?.call(e.message);
+    } finally {
+      syncing = false;
+    }
+  }
+
+  void _saveQueue() => _p.setString('queue', jsonEncode(_queue));
+
+  Future<void> _flushQueue() async {
+    while (_queue.isNotEmpty) {
+      final q = _queue.first;
+      final at = DateTime.parse(q['at']);
+      try {
+        switch (q['type']) {
+          case 'clock_in': await api!.clockIn(at);
+          case 'clock_out': await api!.clockOut(at);
+          case 'break_start': await api!.startBreak(at);
+          case 'break_end': await api!.endBreak(at);
+        }
+      } on ApiException catch (e) {
+        if (e.network) return; // still offline, keep it for later
+        // the server refused it (for example already clocked in): drop it
+      }
+      _queue.removeAt(0);
+      _saveQueue();
+    }
+  }
+
+  /// Apply an attendance action on the phone straight away, then confirm it with the server.
+  /// If there is no connection it is kept and sent later with the time it really happened.
+  Future<void> _act(String type, void Function() local, Future<void> Function(DateTime at) call) async {
+    local();
+    _save();
+    if (!remote) return;
+    final at = DateTime.now();
+    try {
+      await _flushQueue();
+      await call(at);
+    } on ApiException catch (e) {
+      if (e.network) {
+        _queue.add({'type': type, 'at': at.toIso8601String()});
+        _saveQueue();
+        onError?.call('No connection. Saved on this phone and it will be sent when you are online.');
+        return;
+      }
+      onError?.call(e.message);
+    }
+    syncing = false;
+    await refresh();
   }
 
   // ---- users (admin)
@@ -100,47 +226,67 @@ class AppStore extends ChangeNotifier {
   Attendance? todayFor(String userId) =>
       attendance.where((a) => a.userId == userId && a.date == dayKey(DateTime.now())).firstOrNull;
 
-  void clockIn() {
+  Future<void> clockIn() async {
     if (me == null || todayFor(me!.id) != null) return;
-    attendance.add(Attendance(id: _id(), userId: me!.id, date: dayKey(DateTime.now()), clockIn: DateTime.now()));
-    _save();
+    await _act('clock_in', () => attendance.add(Attendance(id: _id(), userId: me!.id, date: dayKey(DateTime.now()), clockIn: DateTime.now())), (at) => api!.clockIn(remote ? null : at));
   }
 
-  void clockOut() {
+  Future<void> clockOut() async {
     final a = todayFor(me!.id);
     if (a == null || a.clockOut != null) return;
-    if (a.onBreak) a.breaks.last.end = DateTime.now();
-    a.clockOut = DateTime.now();
-    _save();
+    await _act('clock_out', () {
+      if (a.onBreak) a.breaks.last.end = DateTime.now();
+      a.clockOut = DateTime.now();
+    }, (at) => api!.clockOut());
   }
 
-  void startBreak() {
+  Future<void> startBreak() async {
     final a = todayFor(me!.id);
     if (a == null || a.clockOut != null || a.onBreak) return;
-    a.breaks.add(BreakEntry(DateTime.now()));
-    _save();
+    await _act('break_start', () => a.breaks.add(BreakEntry(DateTime.now())), (at) => api!.startBreak());
   }
 
-  void endBreak() {
+  Future<void> endBreak() async {
     final a = todayFor(me!.id);
     if (a == null || !a.onBreak) return;
-    a.breaks.last.end = DateTime.now();
-    _save();
+    await _act('break_end', () => a.breaks.last.end = DateTime.now(), (at) => api!.endBreak());
   }
 
   // ---- announcements & notifications (admin creates)
+  Future<void> _call(Future<void> Function() f) async {
+    try {
+      await f();
+      syncing = false;
+      await refresh(quiet: false);
+    } on ApiException catch (e) {
+      onError?.call(e.message);
+    }
+  }
+
   void postAnnouncement(String title, String body, {bool push = true}) {
+    if (remote) {
+      _call(() => api!.postAnnouncement(title, body));
+      return;
+    }
     announcements.insert(0, Announcement(id: _id(), title: title, body: body, createdAt: DateTime.now()));
     if (push) sendNotification('New announcement', title);
     _save();
   }
 
   void deleteAnnouncement(Announcement a) {
+    if (remote) {
+      _call(() => api!.deleteAnnouncement(a.id));
+      return;
+    }
     announcements.remove(a);
     _save();
   }
 
   void sendNotification(String title, String body, {String? toUserId}) {
+    if (remote) {
+      _call(() => api!.sendNotification(title, body, toUserId: toUserId));
+      return;
+    }
     final n = AppNotification(id: _id(), title: title, body: body, toUserId: toUserId, createdAt: DateTime.now());
     notifications.insert(0, n);
     onPush?.call(n);
@@ -153,6 +299,7 @@ class AppStore extends ChangeNotifier {
   int unreadCount() => myNotifications().where((n) => !n.readBy.contains(me!.id)).length;
 
   void markAllRead() {
+    if (remote) api!.markAllRead().then((_) => refresh()).catchError((_) {});
     for (final n in myNotifications()) {
       if (!n.readBy.contains(me!.id)) n.readBy.add(me!.id);
     }

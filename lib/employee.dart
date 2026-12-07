@@ -22,7 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _go() {
     HapticFeedback.mediumImpact();
-    setState(() => error = widget.store.login(email.text, pw.text));
+    widget.store.login(email.text, pw.text).then((e) { if (mounted) setState(() => error = e); });
   }
 
   @override

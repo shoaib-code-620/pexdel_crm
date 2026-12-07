@@ -7,7 +7,8 @@ import 'api_config.dart';
 class ApiException implements Exception {
   final int? status;
   final String message;
-  ApiException(this.message, [this.status]);
+  final bool network; // no connection or timeout: safe to retry later
+  ApiException(this.message, [this.status, this.network = false]);
   bool get unauthorized => status == 401;
   @override
   String toString() => message;
@@ -49,9 +50,9 @@ class ApiClient {
     try {
       res = await http.Response.fromStream(await _http.send(req).timeout(ApiConfig.timeout));
     } on TimeoutException {
-      throw ApiException('The server took too long to respond');
+      throw ApiException('The server took too long to respond', null, true);
     } catch (_) {
-      throw ApiException('Cannot reach the server. Check your internet connection');
+      throw ApiException('Cannot reach the server. Check your internet connection', null, true);
     }
 
     dynamic data;
@@ -62,7 +63,12 @@ class ApiClient {
     }
     if (res.statusCode == 401) onUnauthorized?.call();
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      final msg = data is Map ? (data['message'] ?? data['error'])?.toString() : null;
+      String? msg = data is Map ? (data['message'] ?? data['error'])?.toString() : null;
+      // 422: { ok:false, errors:{ field:["..."] } }
+      if ((msg == null || msg.isEmpty) && data is Map && data['errors'] is Map) {
+        final first = (data['errors'] as Map).values.expand((v) => v is List ? v : [v]).firstOrNull;
+        msg = first?.toString();
+      }
       throw ApiException(msg ?? 'Request failed (${res.statusCode})', res.statusCode);
     }
     return data;

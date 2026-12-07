@@ -2,10 +2,11 @@
 /// When the API docs arrive, only this file (and the mapping in api_service.dart) should change.
 class ApiConfig {
   /// TODO: replace with the real base URL, e.g. https://systematicitsolutions.com/crm/api
-  static const baseUrl = 'https://example.com/api';
+  static const baseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'http://127.0.0.1:8080/api/v1');
 
   /// false = use the local demo data in store.dart; true = call the API.
-  static const useApi = false;
+  /// Build with --dart-define=USE_API=true --dart-define=API_BASE_URL=https://...
+  static const useApi = bool.fromEnvironment('USE_API', defaultValue: false);
 
   static const timeout = Duration(seconds: 20);
 
@@ -18,7 +19,7 @@ class ApiConfig {
 class Endpoints {
   static const login = '/auth/login';
   static const logout = '/auth/logout';
-  static const me = '/auth/me';
+  static const me = '/me';
 
   static const users = '/users'; // GET list, POST create
   static String user(String id) => '/users/$id'; // PUT update, DELETE
@@ -28,14 +29,14 @@ class Endpoints {
   static const clockOut = '/attendance/clock-out'; // POST
   static const breakStart = '/attendance/break/start'; // POST
   static const breakEnd = '/attendance/break/end'; // POST
-  static const attendanceMine = '/attendance/me'; // GET history
+  static const attendanceMine = '/attendance'; // GET ?from&to&user_id
   static const attendanceAll = '/attendance'; // GET admin, ?date=&user_id=
 
   static const announcements = '/announcements'; // GET list, POST create
   static String announcement(String id) => '/announcements/$id'; // DELETE
 
   static const notifications = '/notifications'; // GET mine, POST send (admin)
-  static const notificationsReadAll = '/notifications/read-all'; // POST
+  static const notificationsReadAll = '/notifications/read'; // POST
 
   static const deviceToken = '/devices'; // POST register push token
 }
