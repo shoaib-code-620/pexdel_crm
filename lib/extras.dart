@@ -648,7 +648,7 @@ void showAccessibility(BuildContext context, CrmStore crm) => showModalBottomShe
             const SizedBox(height: 8),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Larger text', style: TextStyle(fontWeight: FontWeight.w700)), subtitle: const Text('Increase text size across the app'), value: crm.largeText, activeThumbColor: brand, onChanged: (v) => crm.setPref(large: v)),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Reduce motion', style: TextStyle(fontWeight: FontWeight.w700)), subtitle: const Text('Turn off sliding and fading effects'), value: crm.reduceMotion, activeThumbColor: brand, onChanged: (v) => crm.setPref(motion: v)),
-            const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.dark_mode_outlined), title: Text('Dark mode'), subtitle: Text('Coming in the next version')),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Dark mode', style: TextStyle(fontWeight: FontWeight.w700)), subtitle: const Text('Easier on the eyes at night'), value: crm.darkMode, activeThumbColor: brand, onChanged: (v) => crm.setPref(dark: v)),
           ]),
         ),
       ),

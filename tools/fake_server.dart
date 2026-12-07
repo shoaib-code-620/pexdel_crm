@@ -11,7 +11,8 @@ import 'dart:io';
 import 'package:sis_attendance/access.dart';
 
 class U {
-  final String id, name, email, password, role, dept, desig;
+  final String id, name, email, role, dept, desig;
+  String password;
   final double salary;
   bool active = true;
   String disable = '';
@@ -180,6 +181,12 @@ Future<void> handle(HttpRequest req) async {
   if (m == 'GET' && path == '/users') {
     if (!can('users')) return send(req.response, 403, fail('You do not have permission to do this'));
     return send(req.response, 200, ok(users.map((u) => u.json()).toList()));
+  }
+  if (m == 'POST' && path == '/me/password') {
+    if (body['current_password'] != me.password) return send(req.response, 422, fail('Current password is wrong', {'current_password': ['Current password is wrong']}));
+    if ('${body['password'] ?? ''}'.length < 6) return send(req.response, 422, fail('Use at least 6 characters', {'password': ['Too short']}));
+    me.password = body['password'];
+    return send(req.response, 200, ok(null));
   }
   if (m == 'POST' && path == '/devices') return send(req.response, 200, ok(null));
 

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'crm_store.dart';
 import 'modules.dart';
+import 'profile.dart';
 import 'theme.dart';
 
 /// One generic list / search / filter / add / edit / delete screen for any CRM section.
@@ -14,7 +16,8 @@ class ModuleScreen extends StatefulWidget {
   final Map<String, List<String>> dyn; // runtime option lists (employees, closers...)
   final String who; // current user name, stored as created_by
   final bool readOnly; // viewers can look but not add / edit / delete
-  const ModuleScreen(this.crm, this.cfg, {this.title, this.lockedStatus, this.lockedKey, this.dyn = const {}, this.who = 'Admin', this.readOnly = false, super.key});
+  final Future<void> Function()? onRefresh; // pull-to-refresh (re-sync with the server)
+  const ModuleScreen(this.crm, this.cfg, {this.title, this.lockedStatus, this.lockedKey, this.dyn = const {}, this.who = 'Admin', this.readOnly = false, this.onRefresh, super.key});
   @override
   State<ModuleScreen> createState() => _ModuleScreenState();
 }
@@ -37,6 +40,49 @@ class _ModuleScreenState extends State<ModuleScreen> {
     }
     return l;
   }
+
+  void openDetail(Rec r) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false, initialChildSize: .6, maxChildSize: .92, minChildSize: .35,
+        builder: (ctx, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(20, 0, 20, 28), children: [
+          Text('${r[cfg.titleKey] ?? cfg.singular}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.3)),
+          if (cfg.statusKey != null && '${r[cfg.statusKey] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft, child: StatusChip('${r[cfg.statusKey]}'))),
+          const SizedBox(height: 10),
+          for (final f in cfg.fields)
+            if ('${r[f.key] ?? ''}'.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(f.label.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1, color: Colors.black54)),
+                  const SizedBox(height: 2),
+                  SelectableText(f.type == FT.number && cfg.amountKey == f.key ? money(_n(r[f.key])) : '${r[f.key]}', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+          if (r['created_by'] != null) _meta('Added by', '${r['created_by']}'),
+          if ('${r['createdAt'] ?? ''}'.isNotEmpty) _meta('Added', DateFormat('d MMM y · h:mm a').format(DateTime.tryParse('${r['createdAt']}')?.toLocal() ?? DateTime.now())),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), foregroundColor: ink, side: const BorderSide(color: ink, width: 1.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+              onPressed: () { Clipboard.setData(ClipboardData(text: [for (final f in cfg.fields) if ('${r[f.key] ?? ''}'.isNotEmpty) '${f.label}: ${r[f.key]}'].join('\n'))); Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied'))); },
+              icon: const Icon(Icons.copy_rounded, size: 18), label: const Text('Copy', style: TextStyle(fontWeight: FontWeight.w700)))),
+            if (!widget.readOnly) ...[
+              const SizedBox(width: 10),
+              Expanded(child: FilledButton.icon(onPressed: () { Navigator.pop(ctx); openForm(r); }, icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit'))),
+            ],
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _meta(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text('$k  ·  $v', style: const TextStyle(color: Colors.black45, fontSize: 12.5, fontWeight: FontWeight.w600)),
+      );
 
   void openForm([Rec? rec]) {
     final ctrls = {for (final f in cfg.fields) f.key: TextEditingController(text: '${rec?[f.key] ?? ''}')};
@@ -130,14 +176,23 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: topBar(context, widget.title ?? cfg.title),
+      appBar: topBar(context, widget.title ?? cfg.title, actions: [
+        IconButton(
+          tooltip: 'Copy as CSV',
+          icon: const Icon(Icons.file_download_outlined),
+          onPressed: () => copyCsv(context, widget.title ?? cfg.title, [
+            [for (final f in cfg.fields) f.label],
+            for (final r in l) [for (final f in cfg.fields) r[f.key]],
+          ]),
+        ),
+      ]),
       floatingActionButton: widget.readOnly ? null : FloatingActionButton.extended(
                 onPressed: () {
           openForm();
         },
         icon: const Icon(Icons.add), label: Text('New ${cfg.singular.toLowerCase()}'),
       ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+      body: RefreshIndicator(color: brand, onRefresh: widget.onRefresh ?? () async => setState(() {}), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
         TextField(
           onChanged: (v) => setState(() => q = v),
           decoration: const InputDecoration(hintText: 'Search…', prefixIcon: Icon(Icons.search), isDense: true),
@@ -181,7 +236,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
               color: paper,
               child: Column(children: [
                 InkWell(
-                  onTap: widget.readOnly ? null : () => openForm(r),
+                  onTap: () => openDetail(r),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -203,7 +258,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
               ]),
             ),
           ),
-      ]),
+      ])),
     );
   }
 }

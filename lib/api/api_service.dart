@@ -41,6 +41,9 @@ class ApiService {
     }
   }
 
+  Future<void> changePassword(String current, String next) =>
+      c.post(Endpoints.changePassword, {'current_password': current, 'password': next, 'password_confirmation': next});
+
   // ---- users (admin)
   Future<List<AppUser>> users() async => _list(await c.get(Endpoints.users)).map((j) => _user(j, j['permissions'])).toList();
 

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'profile.dart';
 import 'screens.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -363,10 +364,10 @@ class MyAttendance extends StatelessWidget {
     final totalWorked = mine.fold(Duration.zero, (x, a) => x + a.workedTime);
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: bar(s, 'History'),
+      appBar: bar(s, 'History', extra: [IconButton(tooltip: 'Copy as CSV', icon: const Icon(Icons.file_download_outlined), onPressed: () => copyCsv(context, 'Attendance', attendanceRows(s, mine.reversed)))]),
       body: mine.isEmpty
           ? const EmptyState(Icons.calendar_month_outlined, 'No attendance yet.\nClock in to start your record.')
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [
+          : RefreshIndicator(color: brand, onRefresh: () => s.refresh(quiet: false), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [
               Row(children: [
                 Expanded(child: Tile(color: butter, padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('DAYS', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.1)), const SizedBox(height: 10), CountText(mine.length, size: 32)]))),
                 const SizedBox(width: 10),
@@ -374,7 +375,7 @@ class MyAttendance extends StatelessWidget {
               ]),
               const SizedBox(height: 8),
               for (final a in mine) AttendanceTile(a, name: DateFormat('EEEE').format(a.clockIn)),
-            ]),
+            ])),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'access.dart';
+import 'profile.dart';
 import 'crm_store.dart';
 import 'hr.dart';
 import 'models.dart';
@@ -52,8 +53,20 @@ class _StaffAttendanceState extends State<StaffAttendanceScreen> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: topBar(context, 'Attendance'),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+      appBar: topBar(context, 'Attendance', actions: [
+        PopupMenuButton<String>(
+          icon: const Icon(Icons.file_download_outlined),
+          tooltip: 'Export',
+          onSelected: (v) => v == 'att'
+              ? copyCsv(context, 'Attendance', attendanceRows(s, list))
+              : copyCsv(context, 'Salary sheet', [
+                  ['Employee', 'Salary', 'Present', 'Late', 'Half days', 'Absent', 'Leave', 'Deduction days', 'Net pay'],
+                  for (final e in stats.entries) [e.key.name, e.value.salary.round(), e.value.present, e.value.late, e.value.halfDays, e.value.absent, e.value.leaveDays, e.value.deductionDays, e.value.net.round()],
+                ]),
+          itemBuilder: (_) => const [PopupMenuItem(value: 'att', child: Text('Copy attendance (CSV)')), PopupMenuItem(value: 'pay', child: Text('Copy salary sheet (CSV)'))],
+        ),
+      ]),
+      body: RefreshIndicator(color: brand, onRefresh: () => s.refresh(quiet: false), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
         const Text('Clock-in/out times, break durations and total net working hours.', style: TextStyle(color: Colors.black54)),
         const SizedBox(height: 12),
         Row(children: [
@@ -124,7 +137,7 @@ class _StaffAttendanceState extends State<StaffAttendanceScreen> {
             ),
             const Divider(),
           ]),
-      ]),
+      ])),
     );
   }
 }

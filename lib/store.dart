@@ -7,6 +7,7 @@ import 'api/api_client.dart';
 import 'api/api_config.dart';
 import 'api/api_service.dart';
 import 'models.dart';
+import 'reminders.dart';
 
 String dayKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 String fmtDur(Duration d) => '${d.inHours}h ${(d.inMinutes % 60).toString().padLeft(2, '0')}m';
@@ -112,6 +113,23 @@ class AppStore extends ChangeNotifier {
     me = u;
     _p.setString('me', u.id);
     notifyListeners();
+    return null;
+  }
+
+  /// Returns an error message, or null when the password was changed.
+  Future<String?> changePassword(String current, String next) async {
+    if (next.length < 6) return 'Use at least 6 characters';
+    if (remote) {
+      try {
+        await api!.changePassword(current, next);
+        return null;
+      } on ApiException catch (e) {
+        return e.message;
+      }
+    }
+    if (me!.password != current) return 'Current password is wrong';
+    me!.password = next;
+    _save();
     return null;
   }
 
@@ -238,18 +256,40 @@ class AppStore extends ChangeNotifier {
       if (a.onBreak) a.breaks.last.end = DateTime.now();
       a.clockOut = DateTime.now();
     }, (at) => api!.clockOut());
+    if (remindersOn) Reminders.cancelBreakOver().catchError((_) {});
+  }
+
+  // ---- local reminders (set from main.dart so the store can read the HR rules)
+  int Function() breakLimit = () => 60;
+  String Function() shiftStart = () => '10:00';
+  bool get remindersOn => _p.getBool('pref_remind') ?? false;
+
+  /// Returns false when notification permission was refused.
+  Future<bool> setReminders(bool on) async {
+    if (on) {
+      if (!await Reminders.allow()) return false;
+      await Reminders.scheduleClockIn(shiftStart());
+    } else {
+      await Reminders.cancelClockIn();
+      await Reminders.cancelBreakOver();
+    }
+    await _p.setBool('pref_remind', on);
+    notifyListeners();
+    return true;
   }
 
   Future<void> startBreak() async {
     final a = todayFor(me!.id);
     if (a == null || a.clockOut != null || a.onBreak) return;
     await _act('break_start', () => a.breaks.add(BreakEntry(DateTime.now())), (at) => api!.startBreak());
+    if (remindersOn) Reminders.scheduleBreakOver(breakLimit()).catchError((_) {});
   }
 
   Future<void> endBreak() async {
     final a = todayFor(me!.id);
     if (a == null || !a.onBreak) return;
     await _act('break_end', () => a.breaks.last.end = DateTime.now(), (at) => api!.endBreak());
+    if (remindersOn) Reminders.cancelBreakOver().catchError((_) {});
   }
 
   // ---- announcements & notifications (admin creates)

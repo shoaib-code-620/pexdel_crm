@@ -27,7 +27,7 @@ class CrmStore extends ChangeNotifier {
     'leads_trend': 0, 'achieved_prospects': 0, 'live_update': '',
   };
   String notepad = '';
-  bool largeText = false, reduceMotion = false;
+  bool largeText = false, reduceMotion = false, darkMode = false;
   /// Active floor call (Rush Hour etc.) shown as a banner to everyone.
   Map<String, dynamic>? floorCall;
 
@@ -45,6 +45,7 @@ class CrmStore extends ChangeNotifier {
     notepad = _p.getString('crm_notepad') ?? '';
     largeText = _p.getBool('pref_large') ?? false;
     reduceMotion = _p.getBool('pref_motion') ?? false;
+    darkMode = _p.getBool('pref_dark') ?? false;
     final fc = _p.getString('crm_floor');
     if (fc != null) floorCall = Map<String, dynamic>.from(jsonDecode(fc));
     if (!(_p.getBool('crm_v3') ?? false)) {
@@ -136,7 +137,8 @@ class CrmStore extends ChangeNotifier {
     _save();
   }
 
-  void setPref({bool? large, bool? motion}) {
+  void setPref({bool? large, bool? motion, bool? dark}) {
+    if (dark != null) { darkMode = dark; _p.setBool('pref_dark', dark); }
     if (large != null) { largeText = large; _p.setBool('pref_large', large); }
     if (motion != null) { reduceMotion = motion; _p.setBool('pref_motion', motion); }
     notifyListeners();

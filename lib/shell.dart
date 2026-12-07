@@ -12,6 +12,7 @@ import 'models.dart';
 import 'module_screen.dart';
 import 'modules.dart';
 import 'pages.dart';
+import 'profile.dart';
 import 'screens.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -30,6 +31,7 @@ final navItems = <NavItem>[
   NavItem('dashboard', 'Overview', Icons.dashboard_outlined, 'MAIN', (u) => u.isAdmin && _p(u, 'overview')),
   NavItem('clock', 'Overview & Clock', Icons.timer_outlined, 'MAIN', (u) => !u.isAdmin),
   NavItem('myatt', 'My Attendance', Icons.calendar_month_outlined, 'MAIN', (u) => !u.isOwner),
+  NavItem('profile', 'My Profile', Icons.person_outline, 'MAIN', (u) => true),
   NavItem('announcements', 'Announcements', Icons.campaign_outlined, 'MAIN', (u) => true),
   NavItem('notifications', 'Notifications', Icons.notifications_outlined, 'MAIN', (u) => true),
   NavItem('emails', 'Inbox & History', Icons.mail_outline, 'MAIN', (u) => _p(u, 'emails')),
@@ -98,7 +100,7 @@ class _AdminShellState extends State<AdminShell> {
   ModuleScreen _mod(ModuleConfig cfg, {String? title, String? lockedStatus, String? lockedKey}) {
     final u = me;
     final viewOnly = u.role == 'qa' || (cfg.id == 'team' && !(u.isAdmin || u.role == 'hr' || u.role == 'floor_manager' || u.role == 'team_lead'));
-    return ModuleScreen(widget.crm, cfg, key: ValueKey('${cfg.id}$lockedStatus'), title: title, lockedStatus: lockedStatus, lockedKey: lockedKey, dyn: dynOptions(widget.s, widget.crm), who: u.name, readOnly: viewOnly);
+    return ModuleScreen(widget.crm, cfg, key: ValueKey('${cfg.id}$lockedStatus'), title: title, lockedStatus: lockedStatus, lockedKey: lockedKey, dyn: dynOptions(widget.s, widget.crm), who: u.name, readOnly: viewOnly, onRefresh: () => widget.s.refresh(quiet: false));
   }
 
   List<Widget> _employeeExtra() {
@@ -132,6 +134,7 @@ class _AdminShellState extends State<AdminShell> {
       case 'dashboard': return DashboardScreen(s, crm, go);
       case 'clock': return ClockScreen(s, extra: _employeeExtra());
       case 'myatt': return MyAttendance(s);
+      case 'profile': return ProfileScreen(s, crm);
       case 'announcements':
         return u.isAdmin || u.can('users') ? AdminAnnouncements(s) : Scaffold(backgroundColor: Colors.transparent, appBar: bar(s, 'Announcements'), body: AnnouncementList(s));
       case 'notifications': return u.isAdmin ? AdminNotifications(s) : NotificationsScreen(s);

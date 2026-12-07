@@ -20,6 +20,7 @@ class Endpoints {
   static const login = '/auth/login';
   static const logout = '/auth/logout';
   static const me = '/me';
+  static const changePassword = '/me/password'; // POST {current_password, password}
 
   static const users = '/users'; // GET list, POST create
   static String user(String id) => '/users/$id'; // PUT update, DELETE
