@@ -119,6 +119,9 @@ class ApiService {
   Future<void> registerDevice(String fcmToken, String platform) =>
       c.post(Endpoints.deviceToken, {'fcm_token': fcmToken, 'platform': platform, 'app_version': '1.0.0'});
 
+  /// Stop pushes to this phone (call while still signed in).
+  Future<void> unregisterDevice(String fcmToken) => c.delete(Endpoints.deviceToken, {'fcm_token': fcmToken});
+
   // ---- JSON -> model mapping (the only place field names matter)
   AppUser _user(dynamic j, [dynamic perms]) => AppUser(
         id: '${j['id']}', name: '${j['name']}', email: '${j['email'] ?? ''}', password: '',

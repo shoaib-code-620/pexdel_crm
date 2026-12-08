@@ -22,6 +22,12 @@ class Reminders {
     _ready = true;
   }
 
+  /// Show a notification right now (used for pushes that arrive while the app is open).
+  static Future<void> show(String title, String body) async {
+    await init();
+    await _p.show(id: DateTime.now().millisecondsSinceEpoch ~/ 1000 % 100000 + 100, title: title, body: body, notificationDetails: _details);
+  }
+
   /// Ask for notification permission (Android 13+, iOS). Returns whether it was granted.
   static Future<bool> allow() async {
     await init();

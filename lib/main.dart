@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'crm_store.dart';
 import 'employee.dart';
+import 'push.dart';
 import 'reminders.dart';
 import 'shell.dart';
 import 'store.dart';
@@ -40,6 +41,7 @@ void main() async {
   store.breakLimit = () => (crm.rules['break_minutes'] as num).toInt();
   store.shiftStart = () => '${crm.rules['shift_start']}';
   if (store.remindersOn) Reminders.scheduleClockIn(store.shiftStart()).catchError((_) {});
+  Push.init(onMessage: () => store.refresh());
   _SyncWatcher(store);
   runApp(App(store, crm));
 }

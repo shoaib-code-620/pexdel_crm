@@ -8,6 +8,7 @@ import 'api/api_config.dart';
 import 'api/api_service.dart';
 import 'models.dart';
 import 'payroll.dart';
+import 'push.dart';
 import 'reminders.dart';
 
 String dayKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
@@ -135,8 +136,15 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
+  bool _pushRegistered = false;
+
   void logout({bool callApi = true}) {
-    if (remote && callApi) api?.logout().catchError((_) {});
+    if (remote && callApi && api != null) {
+      final a = api!;
+      // stop pushes first (needs the token), then sign out
+      Push.unregister(a).whenComplete(() => a.logout().catchError((_) {}));
+    }
+    _pushRegistered = false;
     me = null;
     _p.remove('me');
     notifyListeners();
@@ -210,6 +218,10 @@ class AppStore extends ChangeNotifier {
         } on ApiException {/* not allowed to list users */}
       }
       lastSync = DateTime.now();
+      if (!_pushRegistered) {
+        _pushRegistered = true;
+        Push.register(api!);
+      }
       _save();
     } on ApiException catch (e) {
       if (!quiet && !e.unauthorized) onError?.call(e.message);
