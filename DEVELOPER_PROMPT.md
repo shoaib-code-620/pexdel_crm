@@ -137,9 +137,7 @@ even before everything else:
    `GET /attendance?from&to&user_id`.
 3. `GET/POST/DELETE /announcements`, `GET /notifications`, `POST /notifications/read`.
 4. `POST /devices` (push token registration).
-A working reference of exactly these endpoints is in `tools/fake_server.dart` in the repository
-(run `dart run tools/fake_server.dart`). Please match its request and response shapes, or tell us
-what differs. Once these exist we only change the base URL and build.
+Once these exist we only change the base URL and build.
 
 ## 6c. Details the app already relies on
 - Envelope: `{ "ok": true, "data": ..., "message": "" }`; errors `{ "ok": false, "message": "...",

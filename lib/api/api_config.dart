@@ -1,12 +1,11 @@
 /// Everything that depends on the web developer's backend lives here.
 /// When the API docs arrive, only this file (and the mapping in api_service.dart) should change.
 class ApiConfig {
-  /// TODO: replace with the real base URL, e.g. https://systematicitsolutions.com/crm/api
-  static const baseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'http://127.0.0.1:8080/api/v1');
+  /// The developer's live API. Override only for a staging copy: --dart-define=API_BASE_URL=https://...
+  static const baseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'https://systematicitsolutions.com/crm/api/v1');
 
-  /// false = use the local demo data in store.dart; true = call the API.
-  /// Build with --dart-define=USE_API=true --dart-define=API_BASE_URL=https://...
-  static const useApi = bool.fromEnvironment('USE_API', defaultValue: false);
+  /// true = call the API (default). Build with --dart-define=USE_API=false only to get the offline demo data.
+  static const useApi = bool.fromEnvironment('USE_API', defaultValue: true);
 
   static const timeout = Duration(seconds: 20);
 
