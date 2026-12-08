@@ -251,7 +251,7 @@ class _ClockScreenState extends State<ClockScreen> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 140), children: [
+      body: RefreshIndicator(color: brand, onRefresh: () => s.refresh(quiet: false), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(20, 12, 20, 140), children: [
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(DateFormat('EEEE · d MMM').format(now).toUpperCase(), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 1.6, color: Colors.black54)),
@@ -319,7 +319,7 @@ class _ClockScreenState extends State<ClockScreen> {
           _row(Icons.timelapse_rounded, 'Total break', fmtDur(a.breakTime)),
         ],
         ...widget.extra,
-      ]),
+      ])),
     );
   }
 

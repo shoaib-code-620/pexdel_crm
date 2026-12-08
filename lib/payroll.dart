@@ -8,6 +8,24 @@ import 'store.dart';
 class PayStat {
   int workingDays = 0, elapsed = 0, present = 0, late = 0, halfDays = 0, absent = 0, leaveDays = 0;
   double hours = 0, perDay = 0, deductionDays = 0, net = 0, salary = 0;
+
+  /// Build from the server's /attendance/summary so numbers match the website.
+  static PayStat fromServer(Map<String, dynamic> j) {
+    num n(String k) => j[k] is num ? j[k] as num : num.tryParse('${j[k] ?? 0}') ?? 0;
+    return PayStat()
+      ..workingDays = n('working_days').toInt()
+      ..elapsed = (n('present_days') + n('half_days') + n('absent_days') + n('leave_days')).toInt()
+      ..present = n('present_days').toInt()
+      ..late = n('late_days').toInt()
+      ..halfDays = n('half_days').toInt()
+      ..absent = n('absent_days').toInt()
+      ..leaveDays = n('leave_days').toInt()
+      ..hours = n('hours_worked').toDouble()
+      ..perDay = n('per_day').toDouble()
+      ..deductionDays = n('late_deducted_days').toDouble()
+      ..net = n('net_salary').toDouble()
+      ..salary = n('monthly_salary').toDouble();
+  }
 }
 
 class Payroll {
@@ -50,6 +68,12 @@ class Payroll {
       l['user'] == u.name && l['status'] == 'Approved' && '${l['start_date']}'.compareTo(key) <= 0 && '${l['end_date']}'.compareTo(key) >= 0);
 
   static PayStat month(AppStore s, CrmStore crm, AppUser u, DateTime m) {
+    if (s.remote) {
+      final k = DateFormat('yyyy-MM').format(m);
+      final cached = s.summaries['${u.id}|$k'];
+      s.ensureSummary(u.id, k);
+      if (cached != null) return cached;
+    }
     final st = PayStat()..salary = u.salary;
     final last = DateTime(m.year, m.month + 1, 0).day;
     for (var d = 1; d <= last; d++) {

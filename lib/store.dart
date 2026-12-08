@@ -7,6 +7,7 @@ import 'api/api_client.dart';
 import 'api/api_config.dart';
 import 'api/api_service.dart';
 import 'models.dart';
+import 'payroll.dart';
 import 'reminders.dart';
 
 String dayKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
@@ -139,6 +140,28 @@ class AppStore extends ChangeNotifier {
     me = null;
     _p.remove('me');
     notifyListeners();
+  }
+
+  // ---- server salary summaries (cached per user and month)
+  final Map<String, PayStat> summaries = {};
+  final Set<String> _summaryAsked = {};
+
+  /// Fetch the server's salary summary once per user/month; local rules show until it lands.
+  void ensureSummary(String userId, String month, {bool force = false}) {
+    final key = '$userId|$month';
+    if (!remote || api == null || (!force && _summaryAsked.contains(key))) return;
+    _summaryAsked.add(key);
+    Future(() async {
+      try {
+        final j = await api!.summary(month, userId: userId == me?.id ? null : userId);
+        if (j != null) {
+          summaries[key] = PayStat.fromServer(j);
+          notifyListeners();
+        }
+      } on ApiException {
+        // not allowed or not available: keep the local estimate
+      }
+    });
   }
 
   // ---- sync with the backend

@@ -71,6 +71,12 @@ class ApiService {
   Future<void> breakAppeal(String type) => c.post(Endpoints.breakAppeal, {'type': type});
 
   /// Clock-in window, shift and which breaks are allowed right now.
+  /// Month summary counted exactly like the website's salary sheet.
+  Future<Map<String, dynamic>?> summary(String month, {String? userId}) async {
+    final r = _d(await c.get(Endpoints.attendanceSummary, query: {'month': month, if (userId != null) 'user_id': userId}));
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
   Future<TodayInfo> today() async {
     final r = _d(await c.get(Endpoints.attendanceToday));
     if (r is! Map) return TodayInfo();
