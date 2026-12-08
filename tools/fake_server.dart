@@ -253,7 +253,16 @@ Future<void> handle(HttpRequest req) async {
     return send(req.response, 200, ok(rows, '', {'page': 1, 'per_page': 100, 'total': rows.length, 'last_page': 1}));
   }
   if (m == 'GET' && path == '/attendance/summary') {
-    return send(req.response, 200, ok({'user_id': me.id, 'month': q['month'] ?? today.substring(0, 7), 'currency': 'PKR', 'monthly_salary': me.salary, 'present_days': att.where((a) => a['user_id'] == me.id).length}));
+    final uid = int.tryParse(q['user_id'] ?? '') ?? me.id;
+    if (uid != me.id && !can('attendance')) return send(req.response, 403, fail('You do not have access to this section.', code: 'no_permission'));
+    final u = users.firstWhere((x) => x.id == uid, orElse: () => me);
+    final present = att.where((a) => a['user_id'] == uid).length;
+    final perDay = u.salary / 30;
+    return send(req.response, 200, ok({
+      'user_id': uid, 'month': q['month'] ?? today.substring(0, 7), 'currency': 'PKR', 'monthly_salary': u.salary, 'per_day': perDay,
+      'working_days': 26, 'present_days': present, 'half_days': 0, 'absent_days': 0, 'leave_days': 0, 'late_days': 0,
+      'late_deducted_days': 0, 'hours_worked': present * 8.0, 'net_salary': present * perDay,
+    }));
   }
 
   // ---- announcements

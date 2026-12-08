@@ -39,7 +39,7 @@ class _StaffAttendanceState extends State<StaffAttendanceScreen> {
     final onBreak = list.where((a) => a.onBreak).length;
     final out = list.where((a) => a.clockOut != null).length;
     final stats = {for (final u in emps) u: Payroll.month(s, crm, u, month)};
-    final totalSalary = emps.fold<double>(0, (a, u) => a + u.salary);
+    final totalSalary = stats.values.fold<double>(0, (a, st) => a + st.salary);
     final payable = stats.values.fold<double>(0, (a, st) => a + st.net);
 
     Widget tile(String l, num v, Color c, {Color fg = ink}) => Tile(
@@ -129,7 +129,7 @@ class _StaffAttendanceState extends State<StaffAttendanceScreen> {
                 child: Row(children: [
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(e.key.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                    Text('Salary Rs ${NumberFormat.decimalPattern().format(e.key.salary)}  ·  Present ${e.value.present}  ·  Absent ${e.value.absent}  ·  Late ${e.value.late}', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                    Text('Salary Rs ${NumberFormat.decimalPattern().format(e.value.salary)}  ·  Present ${e.value.present}  ·  Absent ${e.value.absent}  ·  Late ${e.value.late}', style: const TextStyle(color: Colors.black54, fontSize: 12)),
                   ])),
                   Text('Rs ${NumberFormat.decimalPattern().format(e.value.net.round())}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                 ]),
