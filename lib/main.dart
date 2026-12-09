@@ -62,12 +62,23 @@ class App extends StatelessWidget {
       builder: (context, child) => ListenableBuilder(
         listenable: crm,
         builder: (_, __) {
-          final page = MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(crm.largeText ? 1.15 : 1.0)), child: child!);
+          final scale = TextScaler.linear(crm.largeText ? 1.15 : 1.0);
+          Widget pageFor({required bool bannerShown}) {
+            final base = MediaQuery.of(context);
+            return MediaQuery(
+              data: base.copyWith(
+                textScaler: scale,
+                padding: bannerShown ? base.padding.copyWith(top: 0) : base.padding,
+                viewPadding: bannerShown ? base.viewPadding.copyWith(top: 0) : base.viewPadding,
+              ),
+              child: child!,
+            );
+          }
           final withBanner = ListenableBuilder(
             listenable: store,
             builder: (_, __) {
               final show = store.remote && store.me != null && (store.offline || store.pending > 0);
-              if (!show) return page;
+              if (!show) return pageFor(bannerShown: false);
               final off = store.offline;
               return Column(children: [
                 Material(
@@ -92,7 +103,7 @@ class App extends StatelessWidget {
                     ),
                   ),
                 ),
-                Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: page)),
+                Expanded(child: pageFor(bannerShown: true)),
               ]);
             },
           );

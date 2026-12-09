@@ -24,7 +24,20 @@ final _money = NumberFormat.currency(symbol: '\$', decimalDigits: 0);
 String money(num v) => _money.format(v);
 
 const _statusTones = <Color>[Color(0xFF2F7D4F), Color(0xFFB7791F), Color(0xFF2B5FB3), Color(0xFFB83A2E), Color(0xFF6B4FA3), Color(0xFF237A86), Color(0xFF5E6470), Color(0xFFA83F73)];
-Color statusColor(String s) => _statusTones[s.codeUnits.fold(0, (a, b) => a + b) % _statusTones.length];
+const _good = Color(0xFF2F7D4F), _warn = Color(0xFFB7791F), _bad = Color(0xFFB83A2E), _info = Color(0xFF2B5FB3), _quiet = Color(0xFF5E6470);
+
+/// Colour by meaning (green good, red bad, amber waiting, blue new/info, grey neutral).
+/// Unknown words fall back to a stable colour picked from the text.
+Color statusColor(String s) {
+  final t = s.toLowerCase();
+  bool has(List<String> w) => w.any(t.contains);
+  if (has(['not interested', 'lost', 'reject', 'declin', 'absent', 'cancel', 'fail', 'charge', 'deactivat', 'overdue', 'late', 'blocked', 'suspend', 'dead', 'unpaid', 'expired'])) return _bad;
+  if (has(['won', 'approv', 'active', 'present', 'paid', 'interested', 'complet', 'success', 'resolv', 'deliver', 'dispatch', 'working', 'closed', 'done', 'full', 'online'])) return _good;
+  if (has(['pending', 'callback', 'call back', 'schedul', 'hold', 'progress', 'half', 'leave', 'follow', 'waiting', 'review', 'draft', 'break', 'short'])) return _warn;
+  if (has(['no answer', 'new', 'open', 'info', 'sent', 'unread'])) return _info;
+  if (has(['off', 'none', 'n/a', 'archiv', 'inactive'])) return _quiet;
+  return _statusTones[s.codeUnits.fold(0, (a, b) => a + b) % _statusTones.length];
+}
 
 ThemeData buildTheme() {
   final scheme = ColorScheme.fromSeed(seedColor: brand, primary: brand, surface: card, brightness: Brightness.light);
@@ -304,4 +317,42 @@ class _DockItem extends StatelessWidget {
           ),
         ),
       );
+}
+
+
+/// Fades and slides a child in. Use [index] to stagger rows in a list.
+class FadeIn extends StatelessWidget {
+  final int index;
+  final Widget child;
+  const FadeIn({this.index = 0, required this.child, super.key});
+  @override
+  Widget build(BuildContext context) {
+    final delay = (index.clamp(0, 10)) * 45;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 320 + delay),
+      curve: Interval(delay / (320 + delay), 1, curve: Curves.easeOutCubic),
+      builder: (_, t, c) => Opacity(opacity: t, child: Transform.translate(offset: Offset(0, (1 - t) * 14), child: c)),
+      child: child,
+    );
+  }
+}
+
+/// Round initials badge in one of the pastel tones, picked from the name.
+class Avatar extends StatelessWidget {
+  final String name;
+  final double size;
+  const Avatar(this.name, {this.size = 42, super.key});
+  @override
+  Widget build(BuildContext context) {
+    const tones = [sage, butter, blush, sky];
+    final t = name.trim();
+    final parts = t.split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+    final letters = parts.isEmpty ? '?' : (parts.length == 1 ? parts[0][0] : parts[0][0] + parts[1][0]).toUpperCase();
+    return Container(
+      width: size, height: size, alignment: Alignment.center,
+      decoration: BoxDecoration(color: tones[t.codeUnits.fold(0, (a, b) => a + b) % tones.length], shape: BoxShape.circle, border: Border.all(color: hair)),
+      child: Text(letters, style: TextStyle(fontWeight: FontWeight.w800, fontSize: size * .36, color: ink, letterSpacing: -.2)),
+    );
+  }
 }

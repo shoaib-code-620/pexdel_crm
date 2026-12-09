@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'crm_store.dart';
 import 'modules.dart';
 import 'profile.dart';
@@ -48,19 +49,48 @@ class _ModuleScreenState extends State<ModuleScreen> {
       builder: (ctx) => DraggableScrollableSheet(
         expand: false, initialChildSize: .6, maxChildSize: .92, minChildSize: .35,
         builder: (ctx, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(20, 0, 20, 28), children: [
-          Text('${r[cfg.titleKey] ?? cfg.singular}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.3)),
-          if (cfg.statusKey != null && '${r[cfg.statusKey] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft, child: StatusChip('${r[cfg.statusKey]}'))),
-          const SizedBox(height: 10),
-          for (final f in cfg.fields)
-            if ('${r[f.key] ?? ''}'.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 7),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(f.label.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1, color: Colors.black54)),
-                  const SizedBox(height: 2),
-                  SelectableText(f.type == FT.number && cfg.amountKey == f.key ? money(_n(r[f.key])) : '${r[f.key]}', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
-                ]),
-              ),
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Avatar('${r[cfg.titleKey] ?? cfg.singular}', size: 56),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${r[cfg.titleKey] ?? cfg.singular}', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -.4)),
+              if (cfg.statusKey != null && '${r[cfg.statusKey] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: StatusChip('${r[cfg.statusKey]}')),
+            ])),
+            if (cfg.amountKey != null && '${r[cfg.amountKey] ?? ''}'.isNotEmpty)
+              Text(money(_n(r[cfg.amountKey])), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.5)),
+          ]),
+          ..._quickActions(r),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)),
+            child: Column(children: [
+              for (final f in cfg.fields)
+                if ('${r[f.key] ?? ''}'.isNotEmpty && f.key != cfg.titleKey && f.key != cfg.statusKey)
+                  InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Clipboard.setData(ClipboardData(text: '${r[f.key]}'));
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${f.label} copied')));
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Container(
+                          width: 32, height: 32, alignment: Alignment.center, margin: const EdgeInsets.only(right: 12),
+                          decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(10), border: Border.all(color: hair)),
+                          child: Icon(_fieldIcon(f), size: 17, color: ink),
+                        ),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(f.label.toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1, color: Colors.black45)),
+                          const SizedBox(height: 2),
+                          Text(f.type == FT.number && cfg.amountKey == f.key ? money(_n(r[f.key])) : '${r[f.key]}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                        ])),
+                      ]),
+                    ),
+                  ),
+            ]),
+          ),
           if (r['created_by'] != null) _meta('Added by', '${r['created_by']}'),
           if ('${r['createdAt'] ?? ''}'.isNotEmpty) _meta('Added', DateFormat('d MMM y · h:mm a').format(DateTime.tryParse('${r['createdAt']}')?.toLocal() ?? DateTime.now())),
           const SizedBox(height: 14),
@@ -77,6 +107,52 @@ class _ModuleScreenState extends State<ModuleScreen> {
         ]),
       ),
     );
+  }
+
+  IconData _fieldIcon(Fld f) => switch (f.type) {
+        FT.phone => Icons.phone_outlined,
+        FT.email => Icons.alternate_email_rounded,
+        FT.number => Icons.payments_outlined,
+        FT.date => Icons.event_outlined,
+        FT.multiline => Icons.notes_rounded,
+        FT.select => Icons.label_outline_rounded,
+        _ => Icons.short_text_rounded,
+      };
+
+  /// Call, WhatsApp and email buttons for the first phone and email on the record.
+  List<Widget> _quickActions(Rec r) {
+    String? first(FT t) {
+      for (final f in cfg.fields) {
+        if (f.type == t && '${r[f.key] ?? ''}'.trim().isNotEmpty) return '${r[f.key]}'.trim();
+      }
+      return null;
+    }
+
+    final phone = first(FT.phone), email = first(FT.email);
+    if (phone == null && email == null) return const [];
+    final digits = phone?.replaceAll(RegExp(r'[^\d+]'), '');
+    Widget btn(IconData i, String label, Uri uri) => Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), foregroundColor: ink, side: const BorderSide(color: hair), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
+              },
+              icon: Icon(i, size: 17),
+              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+            ),
+          ),
+        );
+    return [
+      const SizedBox(height: 14),
+      Row(children: [
+        if (phone != null) btn(Icons.call_outlined, 'Call', Uri.parse('tel:$digits')),
+        if (phone != null) btn(Icons.chat_outlined, 'WhatsApp', Uri.parse('https://wa.me/${digits!.replaceAll('+', '')}')),
+        if (email != null) btn(Icons.mail_outline_rounded, 'Email', Uri.parse('mailto:$email')),
+      ]),
+    ];
   }
 
   Widget _meta(String k, String v) => Padding(
@@ -217,12 +293,12 @@ class _ModuleScreenState extends State<ModuleScreen> {
         ),
         if (l.isEmpty) EmptyState(cfg.icon, cfg.emptyText),
         for (final r in l)
-          Dismissible(
+          FadeIn(index: l.indexOf(r), child: Dismissible(
             key: ValueKey(r['id']),
             direction: widget.readOnly ? DismissDirection.none : DismissDirection.endToStart,
             background: Container(
-              alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 24),
-              color: const Color(0xFFB83A2E),
+              alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 24), margin: const EdgeInsets.symmetric(vertical: 5),
+              decoration: BoxDecoration(color: const Color(0xFFB83A2E), borderRadius: BorderRadius.circular(18)),
               child: const Icon(Icons.delete_outline, color: Colors.white),
             ),
             onDismissed: (_) {
@@ -233,18 +309,20 @@ class _ModuleScreenState extends State<ModuleScreen> {
               ));
             },
             child: Container(
-              color: paper,
+              margin: const EdgeInsets.symmetric(vertical: 5),
+              decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)),
               child: Column(children: [
                 InkWell(
+                  borderRadius: BorderRadius.circular(18),
                   onTap: () => openDetail(r),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
+                    padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Container(width: 4, height: 40, margin: const EdgeInsets.only(right: 12, top: 2), decoration: BoxDecoration(color: cfg.statusKey != null && '${r[cfg.statusKey] ?? ''}'.isNotEmpty ? statusColor('${r[cfg.statusKey]}') : ink, borderRadius: BorderRadius.circular(4))),
+                      Padding(padding: const EdgeInsets.only(right: 12), child: Avatar('${r[cfg.titleKey] ?? ''}')),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${r[cfg.titleKey] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, letterSpacing: -.2)),
                         const SizedBox(height: 3),
-                        Text(cfg.subKeys.map((k) => '${r[k] ?? ''}').where((x) => x.isNotEmpty).join('  ·  '), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
+                        Text(cfg.subKeys.map((k) => '${r[k] ?? ''}').where((x) => x.isNotEmpty).map((x) => RegExp(r'^[\d\s()+\-]+$').hasMatch(x) ? x.replaceAll(' ', '\u00A0') : x).join('  ·  '), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
                       ])),
                       const SizedBox(width: 10),
                       Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -254,10 +332,9 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     ]),
                   ),
                 ),
-                const Divider(),
               ]),
             ),
-          ),
+          )),
       ])),
     );
   }

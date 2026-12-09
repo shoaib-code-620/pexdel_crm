@@ -84,6 +84,8 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   String? page;
+  final Set<String> _collapsed = {}; // drawer groups the user folded away
+  static const _tone = {'MAIN': butter, 'SALES': sage, 'CLIENTS': sky, 'HR': blush, 'SYSTEM': Color(0xFFE5DFD0)};
 
   @override
   void initState() {
@@ -244,8 +246,21 @@ class _AdminShellState extends State<AdminShell> {
               Expanded(
                 child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), children: [
                   for (final g in groups.entries) ...[
-                    Padding(padding: const EdgeInsets.fromLTRB(10, 22, 10, 6), child: Text(g.key, style: const TextStyle(color: Colors.black45, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.8))),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => setState(() => _collapsed.contains(g.key) ? _collapsed.remove(g.key) : _collapsed.add(g.key)),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 20, 10, 6),
+                        child: Row(children: [
+                          Expanded(child: Text(g.key, style: const TextStyle(color: Colors.black45, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.8))),
+                          Text('${g.value.length}', style: const TextStyle(color: Colors.black38, fontSize: 11, fontWeight: FontWeight.w700)),
+                          const SizedBox(width: 4),
+                          Icon(_collapsed.contains(g.key) ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_up_rounded, size: 18, color: Colors.black38),
+                        ]),
+                      ),
+                    ),
                     for (final n in g.value)
+                      if (!_collapsed.contains(g.key) || cur == n.id)
                       InkWell(
                         borderRadius: BorderRadius.circular(16),
                         onTap: () {
@@ -257,8 +272,12 @@ class _AdminShellState extends State<AdminShell> {
                           margin: const EdgeInsets.symmetric(vertical: 1),
                           decoration: BoxDecoration(color: cur == n.id ? ink : Colors.transparent, borderRadius: BorderRadius.circular(16)),
                           child: Row(children: [
-                            Icon(n.icon, size: 20, color: cur == n.id ? brand : ink),
-                            const SizedBox(width: 14),
+                            Container(
+                              width: 34, height: 34, alignment: Alignment.center,
+                              decoration: BoxDecoration(color: cur == n.id ? brand.withValues(alpha: .18) : (_tone[g.key] ?? butter).withValues(alpha: .75), borderRadius: BorderRadius.circular(11)),
+                              child: Icon(n.icon, size: 19, color: cur == n.id ? brand : ink),
+                            ),
+                            const SizedBox(width: 12),
                             Expanded(child: Text(n.title, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: cur == n.id ? paper : ink))),
                             if (_local(n.id)) Container(
                               margin: const EdgeInsets.only(right: 8),
