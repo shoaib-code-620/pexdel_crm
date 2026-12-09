@@ -85,6 +85,27 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   String? page;
 
+  @override
+  void initState() {
+    super.initState();
+    widget.s.addListener(_openRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openRequested());
+  }
+
+  @override
+  void dispose() {
+    widget.s.removeListener(_openRequested);
+    super.dispose();
+  }
+
+  /// A tapped push notification asks to open a section (see Push).
+  void _openRequested() {
+    final want = widget.s.openRequest;
+    if (want == null || !mounted) return;
+    widget.s.openRequest = null;
+    if (visible.any((n) => n.id == want)) setState(() => page = want);
+  }
+
   AppUser get me => widget.s.me!;
   /// Sections already connected to the server. With the server on, every other section still works,
   /// but its data stays on this phone only until its API batch is live, so it carries a LOCAL tag.

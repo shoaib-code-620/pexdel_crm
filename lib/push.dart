@@ -20,7 +20,7 @@ class Push {
   static StreamSubscription<String>? _refreshSub;
 
   /// Call once at startup. Safe if Firebase is not configured: push is then simply off.
-  static Future<void> init({VoidCallback? onMessage}) async {
+  static Future<void> init({VoidCallback? onMessage, VoidCallback? onOpened}) async {
     if (_ready) return;
     try {
       await Firebase.initializeApp();
@@ -30,7 +30,12 @@ class Push {
         if (n != null) Reminders.show(n.title ?? 'SIS CRM', n.body ?? '').catchError((_) {});
         onMessage?.call();
       });
-      FirebaseMessaging.onMessageOpenedApp.listen((_) => onMessage?.call());
+      FirebaseMessaging.onMessageOpenedApp.listen((_) {
+        onMessage?.call();
+        onOpened?.call();
+      });
+      final first = await FirebaseMessaging.instance.getInitialMessage();
+      if (first != null) onOpened?.call();
       _ready = true;
     } catch (e) {
       debugPrint('Push disabled: $e');

@@ -30,6 +30,14 @@ class AppStore extends ChangeNotifier {
   ApiService? api;
   List<Map<String, dynamic>> _queue = []; // attendance actions made offline, sent when back online
   bool syncing = false;
+  /// Section the shell should open next (set when a push notification is tapped).
+  String? openRequest;
+  void requestOpen(String section) {
+    openRequest = section;
+    notifyListeners();
+  }
+  bool offline = false; // last attempt could not reach the server
+  int get pending => _queue.length;
   TodayInfo? today; // clock-in window, shift and break options from the server
   DateTime? lastSync;
 
@@ -218,12 +226,20 @@ class AppStore extends ChangeNotifier {
         } on ApiException {/* not allowed to list users */}
       }
       lastSync = DateTime.now();
+      if (offline) {
+        offline = false;
+        notifyListeners();
+      }
       if (!_pushRegistered) {
         _pushRegistered = true;
         Push.register(api!);
       }
       _save();
     } on ApiException catch (e) {
+      if (e.network && !offline) {
+        offline = true;
+        notifyListeners();
+      }
       if (!quiet && !e.unauthorized) onError?.call(e.message);
     } finally {
       syncing = false;
@@ -314,6 +330,12 @@ class AppStore extends ChangeNotifier {
   // ---- local reminders (set from main.dart so the store can read the HR rules)
   int Function() breakLimit = () => 60;
   String Function() shiftStart = () => '10:00';
+  bool get appLock => _p.getBool('pref_lock') ?? false;
+  Future<void> setAppLock(bool on) async {
+    await _p.setBool('pref_lock', on);
+    notifyListeners();
+  }
+
   bool get remindersOn => _p.getBool('pref_remind') ?? false;
 
   /// Returns false when notification permission was refused.

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'access.dart';
 import 'crm_store.dart';
 import 'models.dart';
+import 'lock.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -148,6 +149,23 @@ class ProfileScreen extends StatelessWidget {
             onChanged: (v) async {
               final ok = await s.setReminders(v);
               if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Allow notifications for SIS CRM in phone settings')));
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('App lock', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Ask for fingerprint, face or screen lock when opening the app'),
+            value: s.appLock, activeThumbColor: brand,
+            onChanged: (v) async {
+              final msg = ScaffoldMessenger.of(context);
+              if (v) {
+                if (!await lockAvailable()) {
+                  msg.showSnackBar(const SnackBar(content: Text('Set a screen lock or fingerprint in phone settings first')));
+                  return;
+                }
+                if (!await askUnlock('Turn on app lock')) return;
+              }
+              await s.setAppLock(v);
             },
           ),
           const SectionTitle('Data'),

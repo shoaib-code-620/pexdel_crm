@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'crm_store.dart';
 import 'employee.dart';
+import 'lock.dart';
 import 'push.dart';
 import 'reminders.dart';
 import 'shell.dart';
@@ -41,7 +42,7 @@ void main() async {
   store.breakLimit = () => (crm.rules['break_minutes'] as num).toInt();
   store.shiftStart = () => '${crm.rules['shift_start']}';
   if (store.remindersOn) Reminders.scheduleClockIn(store.shiftStart()).catchError((_) {});
-  Push.init(onMessage: () => store.refresh());
+  Push.init(onMessage: () => store.refresh(), onOpened: () => store.requestOpen('notifications'));
   _SyncWatcher(store);
   runApp(App(store, crm));
 }
@@ -62,7 +63,41 @@ class App extends StatelessWidget {
         listenable: crm,
         builder: (_, __) {
           final page = MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(crm.largeText ? 1.15 : 1.0)), child: child!);
-          return crm.darkMode ? ColorFiltered(colorFilter: _darkFilter, child: page) : page;
+          final withBanner = ListenableBuilder(
+            listenable: store,
+            builder: (_, __) {
+              final show = store.remote && store.me != null && (store.offline || store.pending > 0);
+              if (!show) return page;
+              final off = store.offline;
+              return Column(children: [
+                Material(
+                  color: off ? const Color(0xFF15130F) : const Color(0xFFF5DD87),
+                  child: InkWell(
+                    onTap: () => store.refresh(quiet: false),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 6, 16, 8),
+                      child: Row(children: [
+                        Icon(off ? Icons.cloud_off_rounded : Icons.sync_rounded, size: 16, color: off ? Colors.white : const Color(0xFF15130F)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            off
+                                ? (store.pending > 0 ? 'No connection. ${store.pending} action(s) saved, they will sync automatically.' : 'No connection. Showing saved data.')
+                                : 'Syncing ${store.pending} saved action(s)…',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: off ? Colors.white : const Color(0xFF15130F)),
+                          ),
+                        ),
+                        Text('Retry', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: off ? const Color(0xFFFF6B1A) : const Color(0xFF15130F))),
+                      ]),
+                    ),
+                  ),
+                ),
+                Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: page)),
+              ]);
+            },
+          );
+          final gated = LockGate(store: store, child: withBanner);
+          return crm.darkMode ? ColorFiltered(colorFilter: _darkFilter, child: gated) : gated;
         },
       ),
       home: ListenableBuilder(
