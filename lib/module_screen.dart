@@ -66,7 +66,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
             decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)),
             child: Column(children: [
               for (final f in cfg.fields)
-                if ('${r[f.key] ?? ''}'.isNotEmpty && f.key != cfg.titleKey && f.key != cfg.statusKey)
+                if ('${r[f.key] ?? ''}'.isNotEmpty && f.key != cfg.titleKey && f.key != cfg.statusKey && f.key != cfg.amountKey)
                   InkWell(
                     onTap: () {
                       HapticFeedback.selectionClick();
@@ -84,7 +84,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(f.label.toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1, color: Colors.black45)),
                           const SizedBox(height: 2),
-                          Text(f.type == FT.number && cfg.amountKey == f.key ? money(_n(r[f.key])) : '${r[f.key]}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                          Text(_isMoney(f) ? money(_n(r[f.key])) : '${r[f.key]}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                         ])),
                       ]),
                     ),
@@ -108,6 +108,8 @@ class _ModuleScreenState extends State<ModuleScreen> {
       ),
     );
   }
+
+  bool _isMoney(Fld f) => f.type == FT.number && (cfg.amountKey == f.key || RegExp(r'payment|amount|value|price|salary').hasMatch(f.key));
 
   IconData _fieldIcon(Fld f) => switch (f.type) {
         FT.phone => Icons.phone_outlined,
