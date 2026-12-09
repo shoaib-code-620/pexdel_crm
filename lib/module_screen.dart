@@ -27,6 +27,13 @@ class _ModuleScreenState extends State<ModuleScreen> {
   String q = '';
   String? filter;
 
+  @override
+  void initState() {
+    super.initState();
+    // when this module is connected to the server, load the latest records
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.crm.pull(cfg.id));
+  }
+
   ModuleConfig get cfg => widget.cfg;
   num _n(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
 
@@ -270,7 +277,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
         },
         icon: const Icon(Icons.add), label: Text('New ${cfg.singular.toLowerCase()}'),
       ),
-      body: RefreshIndicator(color: brand, onRefresh: widget.onRefresh ?? () async => setState(() {}), child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+      body: RefreshIndicator(color: brand, onRefresh: widget.onRefresh ?? () async { await widget.crm.pull(cfg.id, quiet: false); if (mounted) setState(() {}); }, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
         TextField(
           onChanged: (v) => setState(() => q = v),
           decoration: const InputDecoration(hintText: 'Search…', prefixIcon: Icon(Icons.search), isDense: true),

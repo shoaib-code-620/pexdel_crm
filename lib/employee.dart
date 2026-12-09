@@ -437,9 +437,11 @@ class NotificationsScreen extends StatelessWidget {
           ? const EmptyState(Icons.notifications_none_rounded, 'No notifications yet.')
           : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [
               for (final n in list)
-                Column(children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                FadeIn(index: list.indexOf(n), child: Container(
+                  margin: const EdgeInsets.symmetric(vertical: 5),
+                  decoration: BoxDecoration(color: n.readBy.contains(s.me!.id) ? card : const Color(0xFFFFF1E6), borderRadius: BorderRadius.circular(18), border: Border.all(color: n.readBy.contains(s.me!.id) ? hair : brand.withValues(alpha: .35))),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Container(width: 10, height: 10, margin: const EdgeInsets.only(top: 7, right: 14), decoration: BoxDecoration(color: n.readBy.contains(s.me!.id) ? Colors.transparent : brand, shape: BoxShape.circle, border: Border.all(color: n.readBy.contains(s.me!.id) ? Colors.black26 : brand, width: 1.5))),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -450,8 +452,7 @@ class NotificationsScreen extends StatelessWidget {
                       ])),
                     ]),
                   ),
-                  const Divider(),
-                ]),
+                )),
             ]),
     );
   }

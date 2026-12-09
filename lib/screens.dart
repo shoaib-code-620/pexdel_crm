@@ -50,9 +50,11 @@ class AttendanceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = DateFormat('h:mm a');
     final status = a.clockOut != null ? 'Finished' : a.onBreak ? 'On break' : 'Working';
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+    return FadeIn(child: Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
             width: 52,
@@ -72,8 +74,7 @@ class AttendanceTile extends StatelessWidget {
           StatusChip(status),
         ]),
       ),
-      const Divider(),
-    ]);
+    ));
   }
 }
 

@@ -36,6 +36,15 @@ const dealStatuses = ['WON', 'LOST', 'PENDING', 'DRAFT'];
 const clientStatuses = ['Active Customer', 'On Hold', 'Charge Back', 'Case Study', 'Deactivated', 'Win Back', 'Dispatched Sales', 'Pending Sales', 'On Hold (Sales)'];
 
 class Modules {
+  static ModuleConfig? byId(String id) => switch (id) {
+        'deals' => deals, 'leads' => leads, 'viewrec' => viewrec, 'team' => team,
+        'email_templates' => emailTemplates, 'emails' => emails, 'training' => training, 'moments' => moments,
+        'shifts' => shifts, 'holidays' => holidays, 'departments' => departments, 'leave_types' => leaveTypes,
+        'leaves' => leaves, 'kpis' => kpis, 'jds' => jds, 'break_appeals' => breakAppeals, 'tickets' => tickets,
+        'transferred' => transferred, 'categories' => categories, 'states' => states, 'headlines' => headlines,
+        _ => null,
+      };
+
   // Card number / CVV fields from the CRM deal form are deliberately not copied into the app.
   static const deals = ModuleConfig('deals', 'Deals & Activity', 'Deal', Icons.handshake_outlined, [
     Fld('name', 'Client / project', required: true),

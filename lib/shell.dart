@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'access.dart';
 import 'api/api_config.dart';
+import 'api/module_plug.dart';
 import 'admin.dart';
 import 'crm_store.dart';
 import 'dashboard.dart';
@@ -112,7 +113,7 @@ class _AdminShellState extends State<AdminShell> {
   /// Sections already connected to the server. With the server on, every other section still works,
   /// but its data stays on this phone only until its API batch is live, so it carries a LOCAL tag.
   static const _live = {'clock', 'myatt', 'announcements', 'notifications', 'profile', 'attendance'};
-  bool _local(String id) => ApiConfig.useApi && !_live.contains(id);
+  bool _local(String id) => ApiConfig.useApi && !_live.contains(id) && !ModulePlug.screenIsLive(id);
   List<NavItem> get visible => navItems.where((n) => n.show(me)).toList();
   String get current => (page != null && visible.any((n) => n.id == page)) ? page! : visible.first.id;
 

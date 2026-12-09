@@ -27,6 +27,7 @@ class AppStore extends ChangeNotifier {
   // ---- backend (only used when built with --dart-define=USE_API=true)
   bool get remote => ApiConfig.useApi;
   ApiClient? _client;
+  ApiClient? get client => _client;
   ApiService? api;
   List<Map<String, dynamic>> _queue = []; // attendance actions made offline, sent when back online
   bool syncing = false;
@@ -36,6 +37,8 @@ class AppStore extends ChangeNotifier {
     openRequest = section;
     notifyListeners();
   }
+  /// Runs after each successful refresh (used to pull server-connected CRM modules).
+  Future<void> Function()? afterRefresh;
   bool offline = false; // last attempt could not reach the server
   int get pending => _queue.length;
   TodayInfo? today; // clock-in window, shift and break options from the server
@@ -234,6 +237,7 @@ class AppStore extends ChangeNotifier {
         _pushRegistered = true;
         Push.register(api!);
       }
+      afterRefresh?.call();
       _save();
     } on ApiException catch (e) {
       if (e.network && !offline) {

@@ -73,6 +73,11 @@ ThemeData buildTheme() {
     bottomSheetTheme: const BottomSheetThemeData(backgroundColor: card, showDragHandle: true, shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30)))),
     snackBarTheme: SnackBarThemeData(backgroundColor: ink, contentTextStyle: const TextStyle(fontFamily: fontFamily, color: paper), behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
     listTileTheme: const ListTileThemeData(iconColor: ink),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+    }),
+    dialogTheme: DialogThemeData(backgroundColor: card, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: const BorderSide(color: hair))),
+    switchTheme: SwitchThemeData(trackOutlineColor: WidgetStateProperty.all(ink.withValues(alpha: .25))),
     progressIndicatorTheme: const ProgressIndicatorThemeData(color: brand),
   );
 }

@@ -38,6 +38,9 @@ void main() async {
   await store.init();
   final crm = CrmStore();
   await crm.init();
+  crm.client = store.client;
+  crm.onError = (m) => messengerKey.currentState?..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(m)));
+  store.afterRefresh = crm.pullAllLive;
   store.onError = (m) => messengerKey.currentState?..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(m)));
   store.breakLimit = () => (crm.rules['break_minutes'] as num).toInt();
   store.shiftStart = () => '${crm.rules['shift_start']}';

@@ -1,3 +1,7 @@
+import 'api/api_client.dart';
+import 'api/api_config.dart';
+import 'api/module_plug.dart';
+import 'modules.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -177,6 +181,73 @@ class CrmStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- server sync (see api/module_plug.dart). Modules not listed there stay on this phone.
+  ApiClient? client;
+  void Function(String message)? onError;
+  final Set<String> loading = {};
+  final Map<String, DateTime> pulledAt = {};
+
+  bool isLive(String m) => ApiConfig.useApi && client != null && ModulePlug.isLive(m);
+
+  /// Download a module from the server and replace the local copy. Keeps the saved copy if it fails.
+  Future<void> pull(String m, {bool quiet = true}) async {
+    if (!isLive(m) || loading.contains(m)) return;
+    final cfg = Modules.byId(m), api = ModulePlug.endpoints[m];
+    if (cfg == null || api == null) return;
+    loading.add(m);
+    notifyListeners();
+    try {
+      data[m] = await ModuleCodec.fetchAll(client!, cfg, api);
+      pulledAt[m] = DateTime.now();
+      _save();
+    } on ApiException catch (e) {
+      if (!quiet && !e.unauthorized) onError?.call(e.message);
+    } catch (_) {
+      // an unexpected response shape must never break the screen: keep what we have
+    } finally {
+      loading.remove(m);
+      notifyListeners();
+    }
+  }
+
+  /// Refresh every module that is switched on. Called after each app refresh.
+  Future<void> pullAllLive() async {
+    for (final m in ModulePlug.live) {
+      await pull(m);
+    }
+  }
+
+  Future<void> _remoteAdd(String m, Rec rec) async {
+    final cfg = Modules.byId(m)!, api = ModulePlug.endpoints[m]!;
+    try {
+      final r = await client!.post('/${api.path}', ModuleCodec.toServer(cfg, api, rec));
+      final saved = ModuleCodec.recordFrom(r);
+      final i = list(m).indexOf(rec);
+      if (saved != null && i >= 0) list(m)[i] = {...rec, ...ModuleCodec.fromServer(cfg, api, saved)};
+      _save();
+    } on ApiException catch (e) {
+      list(m).remove(rec);
+      onError?.call(e.message);
+      _save();
+    }
+  }
+
+  Future<void> _remoteWrite(String m, Rec rec, {bool delete = false}) async {
+    final cfg = Modules.byId(m)!, api = ModulePlug.endpoints[m]!;
+    try {
+      if (delete) {
+        await client!.delete('/${api.path}/${rec['id']}');
+      } else {
+        await client!.put('/${api.path}/${rec['id']}', ModuleCodec.toServer(cfg, api, rec));
+      }
+    } on ApiException catch (e) {
+      onError?.call(e.message);
+      // the server is the truth: reload so the screen shows what is really saved
+      if (delete) bin.removeWhere((b) => b['rec'] == rec);
+      await pull(m);
+    }
+  }
+
   List<Rec> list(String m) => data[m] ??= [];
 
   void log(String user, String action, String desc) {
@@ -191,11 +262,13 @@ class CrmStore extends ChangeNotifier {
     list(m).insert(0, rec);
     log(user, 'Created', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
     _save();
+    if (isLive(m)) _remoteAdd(m, rec);
   }
 
   void update(String m, Rec rec, {String user = 'Admin'}) {
     log(user, 'Updated', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
     _save();
+    if (isLive(m)) _remoteWrite(m, rec);
   }
 
   void remove(String m, Rec rec, {String user = 'Admin'}) {
@@ -203,6 +276,7 @@ class CrmStore extends ChangeNotifier {
     bin.insert(0, {'module': m, 'deletedAt': DateTime.now().toIso8601String(), 'rec': rec});
     log(user, 'Deleted', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
     _save();
+    if (isLive(m)) _remoteWrite(m, rec, delete: true);
   }
 
   void restore(Rec entry) {
