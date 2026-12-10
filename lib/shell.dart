@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'access.dart';
 import 'api/api_config.dart';
@@ -325,7 +326,10 @@ class _AdminShellState extends State<AdminShell> {
         ),
         bottomNavigationBar: Dock(
           selected: idx < 0 ? dock.length : idx,
-          onTap: (v) => v >= dock.length ? shellKey.currentState?.openDrawer() : go(dock[v].id),
+          onTap: (v) {
+            HapticFeedback.selectionClick();
+            v >= dock.length ? shellKey.currentState?.openDrawer() : go(dock[v].id);
+          },
           items: [for (final n in dock) (n.icon, n.title.split(' ').first), (Icons.apps_rounded, 'More')],
         ),
       ),

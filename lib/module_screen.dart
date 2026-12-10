@@ -300,7 +300,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
             style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600),
           ),
         ),
-        if (l.isEmpty) EmptyState(cfg.icon, cfg.emptyText),
+        if (l.isEmpty && widget.crm.loading.contains(cfg.id)) const SkeletonList() else if (l.isEmpty) EmptyState(cfg.icon, cfg.emptyText),
         for (final r in l)
           FadeIn(index: l.indexOf(r), child: Dismissible(
             key: ValueKey(r['id']),

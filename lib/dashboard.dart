@@ -52,13 +52,16 @@ class DashboardScreen extends StatelessWidget {
         const SizedBox(height: 18),
         SizedBox(
           height: 42,
-          child: ListView(scrollDirection: Axis.horizontal, children: [
+          child: ShaderMask(
+            shaderCallback: (r) => const LinearGradient(colors: [Colors.black, Colors.black, Colors.transparent], stops: [0, .88, 1]).createShader(r),
+            blendMode: BlendMode.dstIn,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
             _pill(Icons.add, 'Deal', () => go('deals'), filled: true),
             _pill(Icons.add, 'Lead', () => go('leads')),
             _pill(Icons.add, 'Signup', () => go('viewrec')),
             _pill(Icons.campaign_outlined, 'Announce', () => go('announcements')),
             _pill(Icons.person_add_alt, 'User', () => go('users')),
-          ]),
+          ])),
         ),
         const SizedBox(height: 18),
         // ── bento

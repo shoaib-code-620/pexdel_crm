@@ -235,17 +235,67 @@ class EmptyState extends StatelessWidget {
   final String text;
   const EmptyState(this.icon, this.text, {super.key});
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(32),
+  Widget build(BuildContext context) {
+    final lines = text.split('\n');
+    return FadeIn(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(32, 40, 32, 32),
         child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 64, height: 64,
-            decoration: BoxDecoration(border: Border.all(color: ink, width: 1.4), borderRadius: BorderRadius.circular(22), color: butter),
-            child: Icon(icon, size: 28),
-          ),
-          const SizedBox(height: 14),
-          Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54, height: 1.4)),
+          Stack(alignment: Alignment.center, children: [
+            Container(width: 104, height: 104, decoration: BoxDecoration(shape: BoxShape.circle, color: butter.withValues(alpha: .35))),
+            Container(
+              width: 70, height: 70,
+              decoration: BoxDecoration(border: Border.all(color: ink, width: 1.4), borderRadius: BorderRadius.circular(24), color: butter),
+              child: Icon(icon, size: 30, color: ink),
+            ),
+          ]),
+          const SizedBox(height: 18),
+          Text(lines.first, textAlign: TextAlign.center, style: const TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 16, height: 1.35, letterSpacing: -.2)),
+          if (lines.length > 1) Padding(padding: const EdgeInsets.only(top: 4), child: Text(lines.skip(1).join('\n'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54, height: 1.4))),
         ])),
+      ),
+    );
+  }
+}
+
+/// Grey pulsing placeholder rows shown while a list loads from the server.
+class SkeletonList extends StatefulWidget {
+  final int count;
+  const SkeletonList({this.count = 6, super.key});
+  @override
+  State<SkeletonList> createState() => _SkeletonListState();
+}
+
+class _SkeletonListState extends State<SkeletonList> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Widget _bar(double w, double h) => Container(width: w, height: h, decoration: BoxDecoration(color: ink.withValues(alpha: .08), borderRadius: BorderRadius.circular(6)));
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) => Opacity(
+          opacity: .55 + .45 * _c.value,
+          child: Column(children: [
+            for (var i = 0; i < widget.count; i++)
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 5),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)),
+                child: Row(children: [
+                  Container(width: 42, height: 42, decoration: BoxDecoration(color: ink.withValues(alpha: .08), shape: BoxShape.circle)),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_bar(150, 13), const SizedBox(height: 8), _bar(210, 10)])),
+                  _bar(52, 22),
+                ]),
+              ),
+          ]),
+        ),
       );
 }
 
