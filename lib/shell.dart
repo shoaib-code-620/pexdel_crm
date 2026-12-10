@@ -19,6 +19,7 @@ import 'profile.dart';
 import 'screens.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'website_extras.dart';
 
 class NavItem {
   final String id, title, group;
@@ -57,11 +58,13 @@ final navItems = <NavItem>[
   NavItem('c_Charge Back', 'Charge back Clients', Icons.undo, 'CLIENTS', (u) => _p(u, 'clients')),
   NavItem('c_Case Study', 'Case studies', Icons.menu_book_outlined, 'CLIENTS', (u) => _p(u, 'clients')),
   NavItem('c_Deactivated', 'Deactivated Customers', Icons.block, 'CLIENTS', (u) => _p(u, 'clients')),
+  NavItem('c_On Hold (Sales)', 'On Hold Clients (Sales)', Icons.pause_presentation_outlined, 'CLIENTS', (u) => _p(u, 'clients')),
   NavItem('c_Win Back', 'Win back Customers', Icons.replay, 'CLIENTS', (u) => _p(u, 'clients')),
   NavItem('attendance', 'Staff Attendance', Icons.event_available_outlined, 'HR', (u) => _p(u, 'attendance')),
   NavItem('hr_dashboard', 'HR Dashboard', Icons.insights_outlined, 'HR', (u) => _p(u, 'hr_dashboard')),
   NavItem('hr_employees', 'Employee Records', Icons.badge_outlined, 'HR', (u) => _p(u, 'hr_employees')),
   NavItem('hr_leaves', 'Leave Management', Icons.event_busy_outlined, 'HR', (u) => _p(u, 'hr_leaves')),
+  NavItem('hr_appeals', 'Break Appeals', Icons.free_breakfast_outlined, 'HR', (u) => _p(u, 'hr_leaves')),
   NavItem('hr_work', 'Team Work Record', Icons.fact_check_outlined, 'HR', (u) => _p(u, 'hr_work_record')),
   NavItem('hr_reports', 'Attendance Reports', Icons.grid_on_outlined, 'HR', (u) => _p(u, 'hr_reports')),
   NavItem('hr_performance', 'JDs & KPIs', Icons.track_changes, 'HR', (u) => _p(u, 'hr_performance')),
@@ -72,6 +75,7 @@ final navItems = <NavItem>[
   NavItem('categories', 'Business Categories', Icons.category_outlined, 'SYSTEM', (u) => _p(u, 'scoreboard_settings')),
   NavItem('states', 'States', Icons.map_outlined, 'SYSTEM', (u) => _p(u, 'scoreboard_settings')),
   NavItem('settings', 'System Settings', Icons.settings_outlined, 'SYSTEM', (u) => _p(u, 'global_settings') || u.isAdmin),
+  NavItem('global', 'Global Settings', Icons.public, 'SYSTEM', (u) => u.isOwner || _p(u, 'global_settings')),
   NavItem('recycle', 'Recycle Bin', Icons.delete_outline, 'SYSTEM', (u) => u.isAdmin),
   NavItem('logs', 'System Logs', Icons.history, 'SYSTEM', (u) => _p(u, 'system_logs')),
 ];
@@ -185,6 +189,8 @@ class _AdminShellState extends State<AdminShell> {
       case 'hr_dashboard': return HrDashboardScreen(s, crm);
       case 'hr_employees': return EmployeeRecordsScreen(s, crm);
       case 'hr_leaves': return _mod(Modules.leaves);
+      case 'hr_appeals': return _mod(Modules.breakAppeals);
+      case 'global': return GlobalSettingsScreen(crm);
       case 'hr_work': return WorkRecordScreen(s, crm);
       case 'hr_reports': return ReportsScreen(s, crm);
       case 'hr_performance': return PerformanceScreen(s, crm);
@@ -281,6 +287,12 @@ class _AdminShellState extends State<AdminShell> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(child: Text(n.title, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: cur == n.id ? paper : ink))),
+                            if (n.id == 'hr_appeals' && widget.crm.pendingAppeals > 0) Container(
+                              margin: const EdgeInsets.only(right: 8),
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(color: brand, borderRadius: BorderRadius.circular(10)),
+                              child: Text('${widget.crm.pendingAppeals}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+                            ),
                             if (_local(n.id)) Container(
                               margin: const EdgeInsets.only(right: 8),
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -295,6 +307,7 @@ class _AdminShellState extends State<AdminShell> {
                   const Padding(padding: EdgeInsets.fromLTRB(10, 22, 10, 6), child: Text('TOOLS', style: TextStyle(color: Colors.black45, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.8))),
                   _tool(Icons.edit_note_rounded, 'Notepad', () => showNotepad(context, widget.crm)),
                   if (me.can('moments')) _tool(Icons.campaign_rounded, 'Call the floor', () => showFloorCalls(context, widget.crm, me.name)),
+                  _tool(Icons.public_rounded, 'US time zones', () => showTimeZones(context)),
                   _tool(Icons.accessibility_new_rounded, 'Accessibility & display', () => showAccessibility(context, widget.crm)),
                 ]),
               ),

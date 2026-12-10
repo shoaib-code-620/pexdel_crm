@@ -16,6 +16,7 @@ class CrmStore extends ChangeNotifier {
   List<Rec> bin = [];
   List<Rec> logs = [];
   double monthlyTarget = 50000;
+  bool maintenance = false;
 
   static const modules = [
     'deals', 'leads', 'viewrec', 'team', 'email_templates', 'emails', 'training', 'moments',
@@ -44,6 +45,7 @@ class CrmStore extends ChangeNotifier {
     bin = read('crm_bin');
     logs = read('crm_logs');
     monthlyTarget = _p.getDouble('crm_target') ?? 50000;
+    maintenance = _p.getBool('crm_maintenance') ?? false;
     final rj = _p.getString('crm_rules');
     if (rj != null) rules = {...rules, ...Map<String, dynamic>.from(jsonDecode(rj))};
     notepad = _p.getString('crm_notepad') ?? '';
@@ -284,6 +286,14 @@ class CrmStore extends ChangeNotifier {
     list(entry['module']).insert(0, Map<String, dynamic>.from(entry['rec']));
     log('Admin', 'Restored', '${entry['module']}');
     _save();
+  }
+
+  int get pendingAppeals => list('break_appeals').where((r) => r['status'] == 'Pending').length;
+
+  void setMaintenance(bool v) {
+    maintenance = v;
+    _p.setBool('crm_maintenance', v);
+    notifyListeners();
   }
 
   void setTarget(double v) {
