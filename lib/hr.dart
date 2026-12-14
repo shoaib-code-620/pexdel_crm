@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'access.dart';
+import 'charts.dart';
 import 'crm_store.dart';
 import 'models.dart';
 import 'module_screen.dart';
@@ -99,21 +100,39 @@ class _HrDashboardState extends State<HrDashboardScreen> {
           _stat('Present', present, sage), _stat('Late', late, butter), _stat('Absent', absent, blush),
           _stat('On leave', leave, sky), _stat('Early off', early, card), _stat('Off today', off, ink, fg: paper),
         ]),
+        const SectionTitle('Attendance today'),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(24), border: Border.all(color: hair)),
+          child: DonutChart(
+            parts: [
+              ('Present', present - late, const Color(0xFF2F7D4F)),
+              ('Late', late, brand),
+              ('Absent', absent, const Color(0xFFB83A2E)),
+              ('On leave', leave, const Color(0xFF4A78C2)),
+              ('Off', off, Colors.black26),
+            ],
+            centre: '$present',
+            caption: 'of ${people.length} in',
+          ),
+        ),
         SectionTitle('Roster', trailing: Text('${people.length} people', style: const TextStyle(color: Colors.black54))),
         for (final e in codes.entries)
-          Column(children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(children: [
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(e.key.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                  Text('${e.key.designation.isEmpty ? roleLabels[e.key.role] : e.key.designation}  ·  ${e.key.department.isEmpty ? 'No department' : e.key.department}', style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
-                ])),
-                StatusChip(const {'P': 'Present', 'L': 'Late', 'HD': 'Half day', 'A': 'Absent', 'LV': 'On leave', 'W': 'Off', '-': 'Upcoming'}[e.value]!),
-              ]),
-            ),
-            const Divider(),
-          ]),
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 5),
+            padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+            decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)),
+            child: Row(children: [
+              Avatar(e.key.name),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(e.key.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                const SizedBox(height: 2),
+                Text('${e.key.designation.isEmpty ? roleLabels[e.key.role] : e.key.designation}  ·  ${e.key.department.isEmpty ? 'No department' : e.key.department}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
+              ])),
+              StatusChip(const {'P': 'Present', 'L': 'Late', 'HD': 'Half day', 'A': 'Absent', 'LV': 'On leave', 'W': 'Off', '-': 'Upcoming'}[e.value]!),
+            ]),
+          ),
       ]),
     );
   }

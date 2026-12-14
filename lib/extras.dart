@@ -32,17 +32,11 @@ class ChatScreen extends StatelessWidget {
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
         const SectionTitle('Channels'),
         for (final c in ['General', 'Sales Floor', 'Support'])
-          Column(children: [
-            ListTile(contentPadding: EdgeInsets.zero, leading: Container(width: 42, height: 42, alignment: Alignment.center, decoration: BoxDecoration(color: butter, borderRadius: BorderRadius.circular(13), border: Border.all(color: ink, width: 1.2)), child: const Icon(Icons.tag, size: 20)), title: Text(c, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(last('ch:$c'), maxLines: 1, overflow: TextOverflow.ellipsis), onTap: () => open('ch:$c', '# $c')),
-            const Divider(),
-          ]),
+          Container(margin: const EdgeInsets.symmetric(vertical: 4), decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)), child: ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2), leading: Container(width: 42, height: 42, alignment: Alignment.center, decoration: BoxDecoration(color: butter, borderRadius: BorderRadius.circular(13), border: Border.all(color: ink, width: 1.2)), child: const Icon(Icons.tag, size: 20)), title: Text(c, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(last('ch:$c'), maxLines: 1, overflow: TextOverflow.ellipsis), onTap: () => open('ch:$c', '# $c'))),
         const SectionTitle('Direct messages'),
         if (others.isEmpty) const EmptyState(Icons.chat_bubble_outline, 'No colleagues to message yet.'),
         for (final u in others)
-          Column(children: [
-            ListTile(contentPadding: EdgeInsets.zero, leading: Container(width: 42, height: 42, alignment: Alignment.center, decoration: BoxDecoration(color: sage, borderRadius: BorderRadius.circular(13), border: Border.all(color: ink, width: 1.2)), child: Text(u.name[0].toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800))), title: Text(u.name, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(last(dmKey(me, u)), maxLines: 1, overflow: TextOverflow.ellipsis), onTap: () => open(dmKey(me, u), u.name)),
-            const Divider(),
-          ]),
+          Container(margin: const EdgeInsets.symmetric(vertical: 4), decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)), child: ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2), leading: Container(width: 42, height: 42, alignment: Alignment.center, decoration: BoxDecoration(color: sage, borderRadius: BorderRadius.circular(13), border: Border.all(color: ink, width: 1.2)), child: Text(u.name[0].toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800))), title: Text(u.name, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(last(dmKey(me, u)), maxLines: 1, overflow: TextOverflow.ellipsis), onTap: () => open(dmKey(me, u), u.name))),
       ]),
     );
   }

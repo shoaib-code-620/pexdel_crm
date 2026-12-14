@@ -26,6 +26,7 @@ class CrmStore extends ChangeNotifier {
   Map<String, Map<String, dynamic>> charts = {
     'chart1': {'metric': 'revenue', 'kind': 'area', 'months': 6},
     'chart2': {'metric': 'deals', 'kind': 'bar', 'months': 6},
+    'history': {'metric': 'revenue', 'kind': 'bar', 'months': 6},
   };
   Map<String, List<String>> manualOrder = {};
 
@@ -51,7 +52,7 @@ class CrmStore extends ChangeNotifier {
   void resetDash() {
     dashOrder = [...dashSections];
     dashHidden = {};
-    charts = {'chart1': {'metric': 'revenue', 'kind': 'area', 'months': 6}, 'chart2': {'metric': 'deals', 'kind': 'bar', 'months': 6}};
+    charts = {'chart1': {'metric': 'revenue', 'kind': 'area', 'months': 6}, 'chart2': {'metric': 'deals', 'kind': 'bar', 'months': 6}, 'history': {'metric': 'revenue', 'kind': 'bar', 'months': 6}};
     _saveLayout();
     notifyListeners();
   }

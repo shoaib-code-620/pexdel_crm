@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'charts.dart';
 import 'crm_store.dart';
 import 'models.dart';
 import 'store.dart';
@@ -36,6 +37,8 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
           ])),
           Text('${rows.fold<int>(0, (a, r) => a + (r['deals'] as int))} sales', style: const TextStyle(color: brand, fontWeight: FontWeight.w800, fontSize: 16)),
         ])),
+        const SectionTitle('Team trend'),
+        TrendChart(widget.crm, 'history'),
         const SectionTitle('Agent ranking'),
         if (rows.isEmpty) const EmptyState(Icons.leaderboard_outlined, 'No team members.'),
         for (var i = 0; i < rows.length; i++)

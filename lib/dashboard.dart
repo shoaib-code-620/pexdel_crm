@@ -18,6 +18,9 @@ const _sectionNames = {
   'announce': ('Announcements', Icons.campaign_outlined),
 };
 
+/// True while the dashboard layout editor is open, so the back button can close it first.
+final ValueNotifier<bool> dashEditing = ValueNotifier(false);
+
 class DashboardScreen extends StatefulWidget {
   final AppStore s;
   final CrmStore crm;
@@ -29,6 +32,23 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   bool editing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    dashEditing.addListener(_sync);
+  }
+
+  void _sync() {
+    if (mounted && editing != dashEditing.value) setState(() => editing = dashEditing.value);
+  }
+
+  @override
+  void dispose() {
+    dashEditing.removeListener(_sync);
+    dashEditing.value = false;
+    super.dispose();
+  }
   AppStore get s => widget.s;
   CrmStore get crm => widget.crm;
   void Function(String) get go => widget.go;
@@ -52,7 +72,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const Spacer(),
               TextButton(onPressed: () { HapticFeedback.selectionClick(); crm.resetDash(); }, child: const Text('Reset', style: TextStyle(color: ink, fontWeight: FontWeight.w700))),
               const SizedBox(width: 6),
-              FilledButton(onPressed: () => setState(() => editing = false), child: const Text('Done')),
+              FilledButton(onPressed: () => dashEditing.value = false, child: const Text('Done')),
             ]),
             const SizedBox(height: 20),
             const Text('Arrange your\ndashboard', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, height: 1.05, letterSpacing: -1.2)),
@@ -276,7 +296,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       Row(children: [
         _roundBtn(Icons.menu_rounded, () => shellKey.currentState?.openDrawer()),
         const Spacer(),
-        _roundBtn(Icons.dashboard_customize_outlined, () { HapticFeedback.selectionClick(); setState(() => editing = true); }),
+        _roundBtn(Icons.dashboard_customize_outlined, () { HapticFeedback.selectionClick(); dashEditing.value = true; }),
         const SizedBox(width: 8),
         _roundBtn(Icons.notifications_none_rounded, () => go('notifications')),
       ]),

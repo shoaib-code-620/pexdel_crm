@@ -131,6 +131,33 @@ class _AdminShellState extends State<AdminShell> {
 
   void go(String p) => setState(() => page = p);
 
+  DateTime? _lastBack;
+
+  /// Back goes one step up instead of closing the app: out of the dashboard editor, then
+  /// to the home page, and only a second back within two seconds leaves the app.
+  void _onBack(bool didPop, String cur) {
+    if (didPop) return;
+    if (dashEditing.value) {
+      dashEditing.value = false;
+      return;
+    }
+    final home = visible.first.id;
+    if (cur != home) {
+      go(home);
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastBack != null && now.difference(_lastBack!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBack = now;
+    HapticFeedback.selectionClick();
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(const SnackBar(content: Text('Press back again to exit'), duration: Duration(seconds: 2)));
+  }
+
   ModuleScreen _mod(ModuleConfig cfg, {String? title, String? lockedStatus, String? lockedKey}) {
     final u = me;
     final viewOnly = u.role == 'qa' || (cfg.id == 'team' && !(u.isAdmin || u.role == 'hr' || u.role == 'floor_manager' || u.role == 'team_lead'));
@@ -227,7 +254,10 @@ class _AdminShellState extends State<AdminShell> {
     final label = me.roleLabel.isNotEmpty ? me.roleLabel : (roleLabels[me.role] ?? me.role);
     return ListenableBuilder(
       listenable: Listenable.merge([s, widget.crm]),
-      builder: (_, __) => Scaffold(
+      builder: (_, __) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) => _onBack(didPop, cur),
+        child: Scaffold(
         key: shellKey,
         extendBody: true,
         drawer: Drawer(
@@ -345,7 +375,7 @@ class _AdminShellState extends State<AdminShell> {
           },
           items: [for (final n in dock) (n.icon, n.title.split(' ').first), (Icons.apps_rounded, 'More')],
         ),
-      ),
+      )),
     );
   }
 }
