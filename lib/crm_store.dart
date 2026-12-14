@@ -118,7 +118,9 @@ class CrmStore extends ChangeNotifier {
       }
       bin = [];
       logs = [];
-      _seed();
+      // Sample deals, leads and team members only in the demo build. The live app starts
+      // empty so nothing invented can be mistaken for real CRM data.
+      if (!ApiConfig.useApi) _seed();
       _seedHr();
       await _p.setBool('crm_v3', true);
       _save();

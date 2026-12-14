@@ -323,11 +323,13 @@ class _AdminShellState extends State<AdminShell> {
                               decoration: BoxDecoration(color: brand, borderRadius: BorderRadius.circular(10)),
                               child: Text('${widget.crm.pendingAppeals}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
                             ),
-                            if (_local(n.id)) Container(
-                              margin: const EdgeInsets.only(right: 8),
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(color: cur == n.id ? paper.withValues(alpha: .2) : butter, borderRadius: BorderRadius.circular(8)),
-                              child: Text('LOCAL', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6, color: cur == n.id ? paper : ink)),
+                            if (_local(n.id)) Tooltip(
+                              message: 'Saved on this phone only until the server is connected',
+                              child: Container(
+                                width: 8, height: 8,
+                                margin: const EdgeInsets.only(right: 10),
+                                decoration: BoxDecoration(color: const Color(0xFFE0A21B), shape: BoxShape.circle, border: Border.all(color: cur == n.id ? ink : paper, width: 1)),
+                              ),
                             ),
                             if (cur == n.id) Container(width: 7, height: 7, decoration: const BoxDecoration(color: brand, shape: BoxShape.circle)),
                           ]),
@@ -339,6 +341,15 @@ class _AdminShellState extends State<AdminShell> {
                   if (me.can('moments')) _tool(Icons.campaign_rounded, 'Call the floor', () => showFloorCalls(context, widget.crm, me.name)),
                   _tool(Icons.public_rounded, 'US time zones', () => showTimeZones(context)),
                   _tool(Icons.accessibility_new_rounded, 'Accessibility & display', () => showAccessibility(context, widget.crm)),
+                  if (visible.any((n) => _local(n.id)))
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(12, 14, 12, 4),
+                      child: Row(children: [
+                        Icon(Icons.circle, size: 8, color: Color(0xFFE0A21B)),
+                        SizedBox(width: 8),
+                        Expanded(child: Text('Saved on this phone only until the server is connected', style: TextStyle(fontSize: 11.5, color: Colors.black45, height: 1.3))),
+                      ]),
+                    ),
                 ]),
               ),
               Padding(

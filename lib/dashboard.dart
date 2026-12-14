@@ -162,13 +162,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           final m0 = DateTime(now.year, now.month, 1), m1 = DateTime(now.year, now.month - 1, 1);
           final d0 = crm.dealsInMonth(m0).toDouble(), d1 = crm.dealsInMonth(m1).toDouble();
           final a0 = d0 == 0 ? 0.0 : crm.revenueInMonth(m0) / d0, a1 = d1 == 0 ? 0.0 : crm.revenueInMonth(m1) / d1;
-          return Row(children: [
+          return IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(child: _stat('DEALS CLOSED', d0, sage, delta: _pct(d0, d1))),
             const SizedBox(width: 10),
             Expanded(child: _stat('AVG DEAL', a0, butter, isMoney: true, delta: _pct(a0, a1))),
             const SizedBox(width: 10),
             Expanded(child: _stat('CONVERSION', crm.conversion, blush, suffix: '%')),
-          ]);
+          ]));
         case 'conversion':
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const SectionTitle('Conversion rate'),
@@ -422,10 +422,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: CountText(v, isMoney: isMoney, suffix: suffix, size: 20)),
           if (delta != null) Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Row(children: [
-              Icon(delta >= 0 ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, size: 12),
-              const SizedBox(width: 2),
-              Flexible(child: Text('${delta.abs().toStringAsFixed(0)}% vs last mo.', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(delta >= 0 ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, size: 13),
+                const SizedBox(width: 2),
+                Text('${delta.abs().toStringAsFixed(0)}%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              ]),
+              const Text('vs last month', maxLines: 1, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.black54)),
             ]),
           ),
         ]),

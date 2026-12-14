@@ -11,6 +11,14 @@ void main() {
     return c;
   }
 
+  test('the live build starts with no invented deals, leads or team members', () async {
+    final c = await fresh();
+    expect(c.list('deals'), isEmpty);
+    expect(c.list('leads'), isEmpty);
+    expect(c.list('team'), isEmpty);
+    expect(c.list('departments'), isNotEmpty); // lookup lists still get sensible defaults
+  });
+
   test('dashboard starts with every section in the default order', () async {
     final c = await fresh();
     expect(c.dashOrder, CrmStore.dashSections);
