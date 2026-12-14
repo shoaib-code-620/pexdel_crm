@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'access.dart';
 import 'profile.dart';
@@ -143,44 +144,101 @@ class _StaffAttendanceState extends State<StaffAttendanceScreen> {
 }
 
 // ───────────── User management ─────────────
-class UsersScreen extends StatelessWidget {
+class UsersScreen extends StatefulWidget {
   final AppStore s;
   final CrmStore crm;
   const UsersScreen(this.s, this.crm, {super.key});
+  @override
+  State<UsersScreen> createState() => _UsersScreenState();
+}
+
+class _UsersScreenState extends State<UsersScreen> {
+  AppStore get s => widget.s;
+  CrmStore get crm => widget.crm;
+  final _shown = <String>{}; // users whose password is revealed right now
 
   void _open(BuildContext c, AppUser? u) => Navigator.push(c, MaterialPageRoute(builder: (_) => UserEditor(s, crm, u)));
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: topBar(context, 'User Management'),
-        floatingActionButton: FloatingActionButton.extended(onPressed: () => _open(context, null), icon: const Icon(Icons.add), label: const Text('Add user')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
-          Text('${s.users.length} registered users', style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          for (final u in s.users)
-            Column(children: [
-              InkWell(
-                onTap: () => _open(context, u),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  child: Row(children: [
-                    Container(width: 44, height: 44, alignment: Alignment.center, decoration: BoxDecoration(color: u.active ? brand : Colors.black12, borderRadius: BorderRadius.circular(14), border: Border.all(color: ink, width: 1.2)), child: Text(u.name.isEmpty ? '?' : u.name[0].toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18))),
-                    const SizedBox(width: 12),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(u.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                      Text(u.email, style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
-                      const SizedBox(height: 4),
-                      StatusChip(roleLabels[u.role] ?? u.role),
-                    ])),
-                    Switch(value: u.active, onChanged: u.id == s.me!.id ? null : (v) { u.active = v; s.touch(); crm.log(s.me!.name, v ? 'Enabled User' : 'Disabled User', u.name); }),
-                  ]),
-                ),
-              ),
-              const Divider(),
+  /// Only a Super Admin may look at stored passwords.
+  bool get _canSee => s.me!.isOwner;
+
+  Widget _passwordLine(AppUser u) {
+    final has = u.password.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: InkWell(
+        onTap: has ? () { Clipboard.setData(ClipboardData(text: u.password)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password copied'))); } : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(color: butter.withValues(alpha: .55), borderRadius: BorderRadius.circular(10)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.key_rounded, size: 15),
+            const SizedBox(width: 6),
+            Flexible(child: Text(has ? u.password : 'Not available: the server keeps passwords scrambled', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, fontFamily: has ? 'monospace' : null))),
+            if (has) ...[const SizedBox(width: 8), const Icon(Icons.copy_rounded, size: 14, color: Colors.black45)],
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(AppUser u, {Key? key}) => Container(
+        key: key,
+        margin: const EdgeInsets.symmetric(vertical: 5),
+        decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _open(context, u),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(width: 44, height: 44, alignment: Alignment.center, decoration: BoxDecoration(color: u.active ? brand : Colors.black12, borderRadius: BorderRadius.circular(14), border: Border.all(color: ink, width: 1.2)), child: Text(u.name.isEmpty ? '?' : u.name[0].toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18))),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(u.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                Text(u.email, style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
+                const SizedBox(height: 4),
+                StatusChip(roleLabels[u.role] ?? u.role),
+                if (_canSee && _shown.contains(u.id)) _passwordLine(u),
+              ])),
+              ...[
+                if (_canSee)
+                  IconButton(
+                    tooltip: _shown.contains(u.id) ? 'Hide password' : 'Show password',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () { HapticFeedback.selectionClick(); setState(() => _shown.contains(u.id) ? _shown.remove(u.id) : _shown.add(u.id)); },
+                    icon: Icon(_shown.contains(u.id) ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  ),
+                Switch(value: u.active, onChanged: u.id == s.me!.id ? null : (v) { u.active = v; s.touch(); crm.log(s.me!.name, v ? 'Enabled User' : 'Disabled User', u.name); }),
+              ],
             ]),
-        ]),
+          ),
+        ),
       );
+
+  @override
+  Widget build(BuildContext context) {
+    final users = crm.inManualOrder('users', [for (final u in s.users) {'id': u.id}]).map((r) => s.users.firstWhere((u) => u.id == r['id'])).toList();
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: topBar(context, 'User Management'),
+      floatingActionButton: FloatingActionButton.extended(onPressed: () => _open(context, null), icon: const Icon(Icons.add), label: const Text('Add user')),
+      body: ReorderableListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 140),
+        buildDefaultDragHandles: false,
+        header: Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('${s.users.length} registered users · hold a person and drag to reorder', style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600))),
+        onReorderStart: (_) => HapticFeedback.mediumImpact(),
+        proxyDecorator: (child, _, __) => Material(color: Colors.transparent, child: Transform.scale(scale: 1.02, child: child)),
+        onReorderItem: (o, n) {
+          HapticFeedback.selectionClick();
+          final ids = [for (final u in users) u.id];
+          ids.insert(n, ids.removeAt(o));
+          crm.setManualOrder('users', ids);
+        },
+        children: [for (var i = 0; i < users.length; i++) ReorderableDelayedDragStartListener(key: ValueKey(users[i].id), index: i, child: _row(users[i]))],
+      ),
+    );
+  }
 }
 
 class UserEditor extends StatefulWidget {
@@ -197,6 +255,7 @@ class _UserEditorState extends State<UserEditor> {
   late final email = TextEditingController(text: widget.user?.email), pw = TextEditingController(text: widget.user?.password);
   late final sal = TextEditingController(text: widget.user == null ? '' : widget.user!.salary.toStringAsFixed(0));
   late final msg = TextEditingController(text: widget.user?.disableMessage);
+  bool showPw = false;
   late String role = widget.user?.role ?? 'agent';
   late bool active = widget.user?.active ?? true;
   late String performer = widget.user?.performer ?? '';
@@ -228,7 +287,13 @@ class _UserEditorState extends State<UserEditor> {
         TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name')), const SizedBox(height: 10),
         TextField(controller: username, decoration: const InputDecoration(labelText: 'Username')), const SizedBox(height: 10),
         TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email address')), const SizedBox(height: 10),
-        TextField(controller: pw, decoration: InputDecoration(labelText: widget.user == null ? 'Password' : 'Password (change to reset)')), const SizedBox(height: 10),
+        TextField(
+          controller: pw, obscureText: !showPw,
+          decoration: InputDecoration(
+            labelText: widget.user == null ? 'Password' : 'Password (change to reset)',
+            suffixIcon: IconButton(tooltip: showPw ? 'Hide password' : 'Show password', icon: Icon(showPw ? Icons.visibility_off_outlined : Icons.visibility_outlined), onPressed: () => setState(() => showPw = !showPw)),
+          ),
+        ), const SizedBox(height: 10),
         DropdownButtonFormField<String>(
           initialValue: role, isExpanded: true, decoration: const InputDecoration(labelText: 'Assign role'),
           items: [for (final e in roleLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],

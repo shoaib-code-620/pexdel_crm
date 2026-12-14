@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -26,6 +27,7 @@ class ModuleScreen extends StatefulWidget {
 class _ModuleScreenState extends State<ModuleScreen> {
   String q = '';
   String? filter;
+  bool board = false;
 
   @override
   void initState() {
@@ -46,7 +48,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
       final s = q.toLowerCase();
       l = l.where((r) => r.values.any((v) => '$v'.toLowerCase().contains(s))).toList();
     }
-    return l;
+    return widget.crm.inManualOrder(cfg.id, l);
   }
 
   void openDetail(Rec r) {
@@ -251,58 +253,85 @@ class _ModuleScreenState extends State<ModuleScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final l = items;
-    final all = widget.crm.list(cfg.id);
-    final total = cfg.amountKey == null ? null : l.fold<num>(0, (a, r) => a + _n(r[cfg.amountKey]));
-    final isViewrec = cfg.id == 'viewrec';
-    final today = isViewrec ? all.where((r) => DateFormat('yyyy-MM-dd').format(DateTime.tryParse('${r['createdAt']}') ?? DateTime(2000)) == DateFormat('yyyy-MM-dd').format(DateTime.now())).length : 0;
+  bool get _canBoard => !widget.readOnly && widget.lockedStatus == null && cfg.statusKey != null && cfg.statusOptions.length > 1;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: topBar(context, widget.title ?? cfg.title, actions: [
-        IconButton(
-          tooltip: 'Copy as CSV',
-          icon: const Icon(Icons.file_download_outlined),
-          onPressed: () => copyCsv(context, widget.title ?? cfg.title, [
-            [for (final f in cfg.fields) f.label],
-            for (final r in l) [for (final f in cfg.fields) r[f.key]],
+  String _sub(Rec r) => [for (final k in cfg.subKeys) if ('${r[k] ?? ''}'.isNotEmpty) '${r[k]}'].take(2).join(' · ');
+
+  Widget _miniCard(Rec r, {double? width}) => Container(
+        width: width,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(16), border: Border.all(color: hair)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Avatar('${r[cfg.titleKey] ?? ''}', size: 32),
+            const SizedBox(width: 10),
+            Expanded(child: Text('${r[cfg.titleKey] ?? cfg.singular}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
           ]),
-        ),
-      ]),
-      floatingActionButton: widget.readOnly ? null : FloatingActionButton.extended(
-                onPressed: () {
-          openForm();
+          if (_sub(r).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_sub(r), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.black54, fontSize: 12))),
+          if (cfg.amountKey != null && '${r[cfg.amountKey] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(money(_n(r[cfg.amountKey])), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14))),
+        ]),
+      );
+
+  /// Columns by status. Hold a card and drop it on another column to change its status.
+  Widget _boardView(List<Rec> l) {
+    final key = cfg.statusKey!;
+    final options = cfg.statusOptions;
+    return SizedBox(
+      height: math.max(360, MediaQuery.of(context).size.height - 330),
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: options.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (_, ci) {
+          final st = options[ci];
+          final rows = l.where((r) => r[key] == st).toList();
+          return DragTarget<Rec>(
+            onWillAcceptWithDetails: (d) => d.data[key] != st,
+            onAcceptWithDetails: (d) {
+              HapticFeedback.mediumImpact();
+              d.data[key] = st;
+              widget.crm.update(cfg.id, d.data, user: widget.who);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Moved to $st')));
+              setState(() {});
+            },
+            builder: (_, hover, __) => AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: 250,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: hover.isNotEmpty ? butter.withValues(alpha: .6) : paper, borderRadius: BorderRadius.circular(20), border: Border.all(color: hover.isNotEmpty ? ink : hair, width: hover.isNotEmpty ? 1.6 : 1)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
+                  child: Row(children: [
+                    Expanded(child: StatusChip(st)),
+                    Text('${rows.length}', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.black54)),
+                  ]),
+                ),
+                Expanded(child: rows.isEmpty
+                    ? Center(child: Text(hover.isNotEmpty ? 'Drop here' : 'Nothing here', style: const TextStyle(color: Colors.black38, fontWeight: FontWeight.w600)))
+                    : ListView(children: [
+                        for (final r in rows)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: LongPressDraggable<Rec>(
+                              data: r,
+                              delay: const Duration(milliseconds: 220),
+                              onDragStarted: () => HapticFeedback.mediumImpact(),
+                              feedback: Material(color: Colors.transparent, child: Transform.rotate(angle: .03, child: _miniCard(r, width: 230))),
+                              childWhenDragging: Opacity(opacity: .3, child: _miniCard(r)),
+                              child: GestureDetector(onTap: () => openDetail(r), child: _miniCard(r)),
+                            ),
+                          ),
+                      ])),
+              ]),
+            ),
+          );
         },
-        icon: const Icon(Icons.add), label: Text('New ${cfg.singular.toLowerCase()}'),
       ),
-      body: RefreshIndicator(color: brand, onRefresh: widget.onRefresh ?? () async { await widget.crm.pull(cfg.id, quiet: false); if (mounted) setState(() {}); }, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
-        TextField(
-          onChanged: (v) => setState(() => q = v),
-          decoration: const InputDecoration(hintText: 'Search…', prefixIcon: Icon(Icons.search), isDense: true),
-        ),
-        if (cfg.statusKey != null && widget.lockedStatus == null && cfg.statusOptions.isNotEmpty)
-          SizedBox(
-            height: 48,
-            child: ListView(scrollDirection: Axis.horizontal, children: [
-              Padding(padding: const EdgeInsets.only(right: 8, top: 8), child: ChoiceChip(label: const Text('All'), selected: filter == null, onSelected: (_) => setState(() => filter = null))),
-              for (final s in cfg.statusOptions)
-                Padding(padding: const EdgeInsets.only(right: 8, top: 8), child: ChoiceChip(label: Text(s), selected: filter == s, onSelected: (_) => setState(() => filter = filter == s ? null : s))),
-            ]),
-          ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text(
-            '${l.length} ${l.length == 1 ? cfg.singular.toLowerCase() : '${cfg.singular.toLowerCase()}s'}'
-            '${total != null ? ' · ${cfg.id == 'team' ? 'goal ' : ''}${money(total)}' : ''}'
-            '${isViewrec ? ' · $today/${widget.crm.rules['free_signups_per_day']} today' : ''}',
-            style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600),
-          ),
-        ),
-        if (l.isEmpty && widget.crm.loading.contains(cfg.id)) const SkeletonList() else if (l.isEmpty) EmptyState(cfg.icon, cfg.emptyText),
-        for (final r in l)
-          FadeIn(index: l.indexOf(r), child: Dismissible(
+    );
+  }
+
+  Widget _rowOf(Rec r, List<Rec> l) => FadeIn(index: l.indexOf(r), child: Dismissible(
             key: ValueKey(r['id']),
             direction: widget.readOnly ? DismissDirection.none : DismissDirection.endToStart,
             background: Container(
@@ -343,7 +372,82 @@ class _ModuleScreenState extends State<ModuleScreen> {
                 ),
               ]),
             ),
-          )),
+          ));
+
+  @override
+  Widget build(BuildContext context) {
+    final l = items;
+    final all = widget.crm.list(cfg.id);
+    final total = cfg.amountKey == null ? null : l.fold<num>(0, (a, r) => a + _n(r[cfg.amountKey]));
+    final isViewrec = cfg.id == 'viewrec';
+    final today = isViewrec ? all.where((r) => DateFormat('yyyy-MM-dd').format(DateTime.tryParse('${r['createdAt']}') ?? DateTime(2000)) == DateFormat('yyyy-MM-dd').format(DateTime.now())).length : 0;
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: topBar(context, widget.title ?? cfg.title, actions: [
+        if (_canBoard)
+          IconButton(tooltip: board ? 'List view' : 'Board view: drag cards between statuses', icon: Icon(board ? Icons.view_agenda_outlined : Icons.view_kanban_outlined), onPressed: () => setState(() => board = !board)),
+        IconButton(
+          tooltip: 'Copy as CSV',
+          icon: const Icon(Icons.file_download_outlined),
+          onPressed: () => copyCsv(context, widget.title ?? cfg.title, [
+            [for (final f in cfg.fields) f.label],
+            for (final r in l) [for (final f in cfg.fields) r[f.key]],
+          ]),
+        ),
+      ]),
+      floatingActionButton: widget.readOnly ? null : FloatingActionButton.extended(
+                onPressed: () {
+          openForm();
+        },
+        icon: const Icon(Icons.add), label: Text('New ${cfg.singular.toLowerCase()}'),
+      ),
+      body: RefreshIndicator(color: brand, onRefresh: widget.onRefresh ?? () async { await widget.crm.pull(cfg.id, quiet: false); if (mounted) setState(() {}); }, child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+        TextField(
+          onChanged: (v) => setState(() => q = v),
+          decoration: const InputDecoration(hintText: 'Search…', prefixIcon: Icon(Icons.search), isDense: true),
+        ),
+        if (!board && cfg.statusKey != null && widget.lockedStatus == null && cfg.statusOptions.isNotEmpty)
+          SizedBox(
+            height: 48,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              Padding(padding: const EdgeInsets.only(right: 8, top: 8), child: ChoiceChip(label: const Text('All'), selected: filter == null, onSelected: (_) => setState(() => filter = null))),
+              for (final s in cfg.statusOptions)
+                Padding(padding: const EdgeInsets.only(right: 8, top: 8), child: ChoiceChip(label: Text(s), selected: filter == s, onSelected: (_) => setState(() => filter = filter == s ? null : s))),
+            ]),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Text(
+            '${l.length} ${l.length == 1 ? cfg.singular.toLowerCase() : '${cfg.singular.toLowerCase()}s'}'
+            '${total != null ? ' · ${cfg.id == 'team' ? 'goal ' : ''}${money(total)}' : ''}'
+            '${isViewrec ? ' · $today/${widget.crm.rules['free_signups_per_day']} today' : ''}',
+            style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600),
+          ),
+        ),
+        if (l.isEmpty && widget.crm.loading.contains(cfg.id)) const SkeletonList() else if (l.isEmpty) EmptyState(cfg.icon, cfg.emptyText),
+        if (board && l.isNotEmpty) _boardView(l),
+        if (!board && l.isNotEmpty)
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            onReorderStart: (_) => HapticFeedback.mediumImpact(),
+            proxyDecorator: (child, _, __) => Material(color: Colors.transparent, child: Transform.scale(scale: 1.02, child: child)),
+            onReorderItem: widget.readOnly ? (_, __) {} : (o, n) {
+              HapticFeedback.selectionClick();
+              final visible = [for (final r in l) '${r['id']}'];
+              visible.insert(n, visible.removeAt(o));
+              final all = [for (final r in widget.crm.inManualOrder(cfg.id, widget.crm.list(cfg.id).toList())) '${r['id']}'];
+              final slots = [for (var i = 0; i < all.length; i++) if (visible.contains(all[i])) i];
+              for (var i = 0; i < slots.length; i++) { all[slots[i]] = visible[i]; }
+              widget.crm.setManualOrder(cfg.id, all);
+            },
+            children: [
+              for (var i = 0; i < l.length; i++)
+                ReorderableDelayedDragStartListener(key: ValueKey('row${l[i]['id']}'), index: i, enabled: !widget.readOnly, child: _rowOf(l[i], l)),
+            ],
+          ),
       ])),
     );
   }

@@ -18,6 +18,62 @@ class CrmStore extends ChangeNotifier {
   double monthlyTarget = 50000;
   bool maintenance = false;
 
+  /// Dashboard layout the user arranged: section order, hidden sections, chart choices
+  /// and the manual order of list screens. Kept on the phone, per user.
+  static const dashSections = ['target', 'stats', 'people', 'floor', 'chart1', 'chart2', 'leaders', 'recent', 'announce'];
+  List<String> dashOrder = [...dashSections];
+  Set<String> dashHidden = {};
+  Map<String, Map<String, dynamic>> charts = {
+    'chart1': {'metric': 'revenue', 'kind': 'area', 'months': 6},
+    'chart2': {'metric': 'deals', 'kind': 'bar', 'months': 6},
+  };
+  Map<String, List<String>> manualOrder = {};
+
+  void _saveLayout() => _p.setString('crm_layout', jsonEncode({'order': dashOrder, 'hidden': dashHidden.toList(), 'charts': charts, 'manual': manualOrder}));
+
+  void _loadLayout() {
+    final j = _p.getString('crm_layout');
+    if (j == null) return;
+    try {
+      final m = Map<String, dynamic>.from(jsonDecode(j));
+      final o = [for (final e in (m['order'] as List? ?? const [])) '$e'].where(dashSections.contains).toList();
+      dashOrder = [...o, ...dashSections.where((e) => !o.contains(e))];
+      dashHidden = {for (final e in (m['hidden'] as List? ?? const [])) '$e'};
+      for (final e in (m['charts'] as Map? ?? const {}).entries) {
+        charts['${e.key}'] = {...?charts['${e.key}'], ...Map<String, dynamic>.from(e.value)};
+      }
+      manualOrder = {for (final e in (m['manual'] as Map? ?? const {}).entries) '${e.key}': [for (final x in e.value as List) '$x']};
+    } catch (_) {}
+  }
+
+  void setDashOrder(List<String> o) { dashOrder = o; _saveLayout(); notifyListeners(); }
+  void toggleDash(String id) { dashHidden.contains(id) ? dashHidden.remove(id) : dashHidden.add(id); _saveLayout(); notifyListeners(); }
+  void resetDash() {
+    dashOrder = [...dashSections];
+    dashHidden = {};
+    charts = {'chart1': {'metric': 'revenue', 'kind': 'area', 'months': 6}, 'chart2': {'metric': 'deals', 'kind': 'bar', 'months': 6}};
+    _saveLayout();
+    notifyListeners();
+  }
+  void setChart(String id, {String? metric, String? kind, int? months}) {
+    final c = charts[id] ??= {};
+    if (metric != null) c['metric'] = metric;
+    if (kind != null) c['kind'] = kind;
+    if (months != null) c['months'] = months;
+    _saveLayout();
+    notifyListeners();
+  }
+
+  /// Apply the order the user dragged this list into; new records go to the end.
+  List<Rec> inManualOrder(String module, List<Rec> rows) {
+    final o = manualOrder[module];
+    if (o == null || o.isEmpty) return rows;
+    final idx = {for (var i = 0; i < o.length; i++) o[i]: i};
+    final sorted = [...rows]..sort((a, b) => (idx['${a['id']}'] ?? 1 << 30).compareTo(idx['${b['id']}'] ?? 1 << 30));
+    return sorted;
+  }
+  void setManualOrder(String module, List<String> ids) { manualOrder[module] = ids; _saveLayout(); notifyListeners(); }
+
   static const modules = [
     'deals', 'leads', 'viewrec', 'team', 'email_templates', 'emails', 'training', 'moments',
     'shifts', 'holidays', 'departments', 'leave_types', 'leaves', 'kpis', 'jds', 'break_appeals',
@@ -46,6 +102,7 @@ class CrmStore extends ChangeNotifier {
     logs = read('crm_logs');
     monthlyTarget = _p.getDouble('crm_target') ?? 50000;
     maintenance = _p.getBool('crm_maintenance') ?? false;
+    _loadLayout();
     final rj = _p.getString('crm_rules');
     if (rj != null) rules = {...rules, ...Map<String, dynamic>.from(jsonDecode(rj))};
     notepad = _p.getString('crm_notepad') ?? '';
