@@ -20,7 +20,7 @@ class CrmStore extends ChangeNotifier {
 
   /// Dashboard layout the user arranged: section order, hidden sections, chart choices
   /// and the manual order of list screens. Kept on the phone, per user.
-  static const dashSections = ['target', 'stats', 'people', 'floor', 'chart1', 'chart2', 'leaders', 'recent', 'announce'];
+  static const dashSections = ['target', 'stats', 'people', 'conversion', 'floor', 'chart1', 'chart2', 'team', 'leaders', 'recent', 'announce'];
   List<String> dashOrder = [...dashSections];
   Set<String> dashHidden = {};
   Map<String, Map<String, dynamic>> charts = {

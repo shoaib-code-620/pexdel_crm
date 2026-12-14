@@ -156,6 +156,7 @@ class _UsersScreenState extends State<UsersScreen> {
   AppStore get s => widget.s;
   CrmStore get crm => widget.crm;
   final _shown = <String>{}; // users whose password is revealed right now
+  bool get _allShown => s.users.isNotEmpty && s.users.every((u) => _shown.contains(u.id));
 
   void _open(BuildContext c, AppUser? u) => Navigator.push(c, MaterialPageRoute(builder: (_) => UserEditor(s, crm, u)));
 
@@ -196,9 +197,12 @@ class _UsersScreenState extends State<UsersScreen> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(u.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                Text(u.email, style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
+                Text(u.username.isEmpty ? u.email : '${u.email}  ·  @${u.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
                 const SizedBox(height: 4),
-                StatusChip(roleLabels[u.role] ?? u.role),
+                Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  StatusChip(roleLabels[u.role] ?? u.role),
+                  if (u.department.isNotEmpty) Text(u.department, style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600)),
+                ]),
                 if (_canSee && _shown.contains(u.id)) _passwordLine(u),
               ])),
               ...[
@@ -226,7 +230,19 @@ class _UsersScreenState extends State<UsersScreen> {
       body: ReorderableListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 140),
         buildDefaultDragHandles: false,
-        header: Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('${s.users.length} registered users · hold a person and drag to reorder', style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600))),
+        header: Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(children: [
+            Expanded(child: Text('${s.users.length} registered users · hold a person and drag to reorder', style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w600))),
+            if (_canSee)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(foregroundColor: ink, side: const BorderSide(color: ink, width: 1.3), visualDensity: VisualDensity.compact),
+                onPressed: () { HapticFeedback.selectionClick(); setState(() { if (_allShown) { _shown.clear(); } else { _shown.addAll(s.users.map((u) => u.id)); } }); },
+                icon: Icon(_allShown ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 17),
+                label: Text(_allShown ? 'Hide passwords' : 'Show passwords', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+          ]),
+        ),
         onReorderStart: (_) => HapticFeedback.mediumImpact(),
         proxyDecorator: (child, _, __) => Material(color: Colors.transparent, child: Transform.scale(scale: 1.02, child: child)),
         onReorderItem: (o, n) {

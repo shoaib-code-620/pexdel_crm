@@ -341,3 +341,46 @@ class _DonutPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DonutPainter o) => o.t != t || o.parts != parts;
 }
+
+
+/// Conversion gauge: a ring filled to the current rate, with a tick at the ideal goal.
+class ConversionGauge extends StatelessWidget {
+  final double value, goal;
+  const ConversionGauge({required this.value, required this.goal, super.key});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 170,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 800), curve: Curves.easeOutCubic,
+          builder: (_, t, __) => CustomPaint(
+            painter: _GaugePainter(value / 100, goal / 100, t),
+            child: Center(child: Padding(padding: const EdgeInsets.only(top: 34), child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('${value.toStringAsFixed(0)}%', style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -1)),
+              Text('Goal ${goal.toStringAsFixed(0)}% ideal', style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600)),
+            ]))),
+          ),
+        ),
+      );
+}
+
+class _GaugePainter extends CustomPainter {
+  final double v, goal, t;
+  _GaugePainter(this.v, this.goal, this.t);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height - 14);
+    final r = math.min(size.width / 2 - 24, size.height - 30);
+    final rect = Rect.fromCircle(center: c, radius: r);
+    const start = math.pi, sweep = math.pi;
+    final track = Paint()..style = PaintingStyle.stroke..strokeWidth = 18..strokeCap = StrokeCap.round..color = Colors.black.withValues(alpha: .08);
+    canvas.drawArc(rect, start, sweep, false, track);
+    final ok = v >= goal;
+    canvas.drawArc(rect, start, sweep * v.clamp(0.0, 1.0) * t, false, Paint()..style = PaintingStyle.stroke..strokeWidth = 18..strokeCap = StrokeCap.round..color = ok ? const Color(0xFF2F7D4F) : brand);
+    final a = start + sweep * goal.clamp(0.0, 1.0);
+    final p1 = c + Offset(math.cos(a), math.sin(a)) * (r - 16), p2 = c + Offset(math.cos(a), math.sin(a)) * (r + 16);
+    canvas.drawLine(p1, p2, Paint()..color = ink..strokeWidth = 3..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(covariant _GaugePainter o) => o.v != v || o.goal != goal || o.t != t;
+}

@@ -10,7 +10,9 @@ const _sectionNames = {
   'target': ('Monthly target & revenue', Icons.flag_outlined),
   'stats': ('Deals, average deal, conversion', Icons.pie_chart_outline_rounded),
   'people': ('Leads and people', Icons.groups_outlined),
+  'conversion': ('Conversion rate', Icons.speed_rounded),
   'floor': ('On the floor today', Icons.how_to_reg_outlined),
+  'team': ('Closers and their teams', Icons.groups_2_outlined),
   'chart1': ('Chart 1', Icons.area_chart_rounded),
   'chart2': ('Chart 2', Icons.bar_chart_rounded),
   'leaders': ('Leaderboard', Icons.emoji_events_outlined),
@@ -157,12 +159,62 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ]),
           );
         case 'stats':
+          final m0 = DateTime(now.year, now.month, 1), m1 = DateTime(now.year, now.month - 1, 1);
+          final d0 = crm.dealsInMonth(m0).toDouble(), d1 = crm.dealsInMonth(m1).toDouble();
+          final a0 = d0 == 0 ? 0.0 : crm.revenueInMonth(m0) / d0, a1 = d1 == 0 ? 0.0 : crm.revenueInMonth(m1) / d1;
           return Row(children: [
-            Expanded(child: _stat('DEALS CLOSED', crm.dealsClosed, sage)),
+            Expanded(child: _stat('DEALS CLOSED', d0, sage, delta: _pct(d0, d1))),
             const SizedBox(width: 10),
-            Expanded(child: _stat('AVG DEAL', crm.avgDeal, butter, isMoney: true)),
+            Expanded(child: _stat('AVG DEAL', a0, butter, isMoney: true, delta: _pct(a0, a1))),
             const SizedBox(width: 10),
             Expanded(child: _stat('CONVERSION', crm.conversion, blush, suffix: '%')),
+          ]);
+        case 'conversion':
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const SectionTitle('Conversion rate'),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(24), border: Border.all(color: hair)),
+              child: Column(children: [
+                ConversionGauge(value: crm.conversion, goal: 45),
+                const Padding(padding: EdgeInsets.only(bottom: 6), child: Text('Closed deals as a share of leads handed to closers', style: TextStyle(fontSize: 12, color: Colors.black45))),
+              ]),
+            ),
+          ]);
+        case 'team':
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const SectionTitle('Closers and their teams'),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+              decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(24), border: Border.all(color: hair)),
+              child: Column(children: [
+                const Row(children: [
+                  Expanded(flex: 5, child: Text('NAME', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1, color: Colors.black45))),
+                  Expanded(flex: 2, child: Text('TRANSFERS', textAlign: TextAlign.right, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: .6, color: Colors.black45))),
+                  Expanded(flex: 2, child: Text('SALES', textAlign: TextAlign.right, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: .6, color: Colors.black45))),
+                  Expanded(flex: 3, child: Text('REVENUE', textAlign: TextAlign.right, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: .6, color: Colors.black45))),
+                ]),
+                const Divider(height: 14),
+                if (board.isEmpty) const Padding(padding: EdgeInsets.all(18), child: Text('No team members yet.', style: TextStyle(color: Colors.black45))),
+                for (final r in board)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(children: [
+                      Expanded(flex: 5, child: Row(children: [
+                        Avatar('${r['name']}', size: 30),
+                        const SizedBox(width: 8),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('${r['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                          Text('${r['role'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.black45)),
+                        ])),
+                      ])),
+                      Expanded(flex: 2, child: Text('${(r['transfers'] as num).round()}', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w600))),
+                      Expanded(flex: 2, child: Text('${r['deals']}', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w600))),
+                      Expanded(flex: 3, child: Text(money(r['revenue']), textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                    ]),
+                  ),
+              ]),
+            ),
           ]);
         case 'people':
           return Row(children: [
@@ -359,12 +411,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _stat(String label, num v, Color c, {bool isMoney = false, String? suffix}) => Tile(
+  /// Percent change against last month (+100 when there was nothing last month).
+  double _pct(double now, double before) => before == 0 ? (now == 0 ? 0 : 100) : (now - before) / before * 100;
+
+  Widget _stat(String label, num v, Color c, {bool isMoney = false, String? suffix, double? delta}) => Tile(
         color: c, padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, maxLines: 1, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 1)),
           const SizedBox(height: 14),
           FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: CountText(v, isMoney: isMoney, suffix: suffix, size: 20)),
+          if (delta != null) Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(children: [
+              Icon(delta >= 0 ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, size: 12),
+              const SizedBox(width: 2),
+              Flexible(child: Text('${delta.abs().toStringAsFixed(0)}% vs last mo.', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700))),
+            ]),
+          ),
         ]),
       );
 

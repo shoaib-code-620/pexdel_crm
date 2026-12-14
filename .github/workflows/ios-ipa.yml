@@ -8,6 +8,16 @@ on:
 jobs:
   ipa:
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # LIVE: real CRM server and real logins (what ships)
+          - name: live
+            define: ''
+          # DEMO: sample data and demo accounts, for showing the app without the server
+          - name: demo
+            define: '--dart-define=USE_API=false'
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -15,13 +25,13 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign --dart-define=USE_API=false
+      - run: flutter build ios --release --no-codesign ${{ matrix.define }}
       - name: Package unsigned IPA
         run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry sis-crm-demo.ipa Payload
+          zip -qry sis-crm-${{ matrix.name }}.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: sis-crm-demo-ipa
-          path: sis-crm-demo.ipa
+          name: sis-crm-${{ matrix.name }}-ipa
+          path: sis-crm-${{ matrix.name }}.ipa
