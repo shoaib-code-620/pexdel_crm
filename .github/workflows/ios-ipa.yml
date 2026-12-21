@@ -8,8 +8,10 @@ on:
 jobs:
   ipa:
     runs-on: macos-15
+    timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1   # macOS runners are scarce: build one at a time so neither waits for a free machine
       matrix:
         include:
           # LIVE: real CRM server and real logins (what ships)
