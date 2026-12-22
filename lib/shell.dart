@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'access.dart';
 import 'api/api_config.dart';
 import 'api/module_plug.dart';
+import 'chat_live.dart';
 import 'admin.dart';
 import 'crm_store.dart';
 import 'dashboard.dart';
@@ -18,6 +19,7 @@ import 'pages.dart';
 import 'profile.dart';
 import 'screens.dart';
 import 'server_pages.dart';
+import 'server_settings.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'website_extras.dart';
@@ -202,7 +204,9 @@ class _AdminShellState extends State<AdminShell> {
       ServerPage server(String title, String path, Sections Function(dynamic) read, {String? note}) =>
           ServerPage(client, title, path, read, note: note, key: ValueKey(p));
       switch (p) {
-        case 'chat': return server('Team Chat', '/web/chat', chatPage, note: 'To read or send messages, use the website for now.');
+        case 'hr_settings': return ServerHrSettings(s, widget.crm, key: ValueKey(p));
+        case 'settings': return ServerSystemSettings(s, widget.crm, key: ValueKey(p));
+        case 'chat': return LiveChatScreen(client, key: ValueKey(p));
         case 'wallet': return server('My Wallet', '/web/admin/wallet', walletPage);
         case 'recycle': return server('Recycle Bin', '/web/admin/recycle-bin', recyclePage, note: 'Restore or purge on the website.');
         case 'hr_dashboard': return server('HR Dashboard', '/web/admin/hr/dashboard', hrDashboardPage);

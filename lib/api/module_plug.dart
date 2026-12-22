@@ -81,7 +81,7 @@ class ModulePlug {
   /// Add the navigation id (see shell.dart) when its API is wired.
   static final Set<String> liveScreens = {
     'dashboard', 'users', 'logs', 'global', 'history', 'profile', 'clock', 'myatt', 'attendance', 'announcements', 'notifications', //
-    'chat', 'wallet', 'recycle', 'hr_dashboard', 'hr_work', 'hr_reports', 'hr_employees', 'hr_appeals',
+    'chat', 'wallet', 'recycle', 'hr_dashboard', 'hr_work', 'hr_reports', 'hr_employees', 'hr_appeals', 'hr_settings', 'settings',
   };
 
   /// Reading paths, and what may be saved. Saving follows the developer's endpoints.md: an action is
