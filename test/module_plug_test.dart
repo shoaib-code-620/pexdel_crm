@@ -97,16 +97,29 @@ void main() {
       expect(c.revenue, 900);
     });
 
-    test('nothing is ever written to the server', () async {
+    test('an edit that could blank website fields is never sent', () async {
+      final calls = <String>[];
+      final c = await store((_) => json(answer), calls);
+      await c.pull('deals');
+      calls.clear();
+      final rec = c.list('deals').single..['name'] = 'Changed on the phone';
+      c.update('deals', rec);
+      await Future.delayed(const Duration(milliseconds: 50));
+      expect(calls.where((x) => !x.startsWith('GET')), isEmpty);
+      expect(c.list('deals').single['name'], 'Acme');
+    });
+
+    test('add and delete go to the website, then the list is reloaded', () async {
       final calls = <String>[];
       final c = await store((_) => json(answer), calls);
       await c.pull('deals');
       calls.clear();
       c.add('deals', {'name': 'New', 'value': 1});
+      await Future.delayed(const Duration(milliseconds: 50));
       c.remove('deals', c.list('deals').first);
       await Future.delayed(const Duration(milliseconds: 50));
-      expect(calls.where((x) => !x.startsWith('GET')), isEmpty);
-      expect(c.list('deals').single['name'], 'Acme');
+      expect(calls, ['POST /crm/api/v1/web/admin/deals', 'GET /crm/api/v1/web/admin/deals', 'DELETE /crm/api/v1/web/admin/deals/3', 'GET /crm/api/v1/web/admin/deals']);
+      expect(c.bin, isEmpty);
     });
 
     test('old phone records are set aside, and a refused account sees an empty list', () async {
@@ -168,17 +181,17 @@ void main() {
       expect(crm.list('break_appeals').first['reason'], 'Kept');
     });
 
-    test('create posts the record and adopts the server id', () async {
+    test('create posts the record, then shows what the server holds', () async {
       await setup((req) => req.method == 'POST'
           ? json({'ok': true, 'data': {'id': 42, 'reason': 'New', 'created_at': '2026-12-09T10:00:00+05:00'}}, 201)
-          : json({'ok': true, 'data': []}));
+          : json({'ok': true, 'data': [{'id': 42, 'reason': 'New'}], 'meta': {'last_page': 1}}));
       crm.add('break_appeals', {'reason': 'New', 'phone': '1'});
       await Future.delayed(const Duration(milliseconds: 50));
       expect(calls, contains('POST /crm/api/v1/break-appeals'));
       expect(crm.list('break_appeals').first['id'], '42');
     });
 
-    test('create that the server refuses is removed again and the message is shown', () async {
+    test('create that the server refuses is not shown and the message is shown', () async {
       await setup((_) => json({'ok': false, 'message': 'Invalid', 'errors': {'reason': ['The name field is required.']}}, 422));
       final before = crm.list('break_appeals').length;
       crm.add('break_appeals', {'reason': ''});

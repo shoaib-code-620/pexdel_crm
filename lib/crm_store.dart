@@ -253,13 +253,16 @@ class CrmStore extends ChangeNotifier {
   bool isLive(String m) => ApiConfig.useApi && client != null && ModulePlug.isLive(m);
   bool readOnly(String m) => isLive(m) && ModulePlug.isReadOnly(m);
 
+  /// May this action ('add', 'edit', 'delete', 'decide') be done on this list?
+  bool can(String m, String action) => !isLive(m) || ModulePlug.endpoints[m]!.writes.contains(action);
+
   /// Why a connected list is empty (usually: this account may not open it).
   final Map<String, String> denied = {};
 
   /// The website's own dashboard figures, when this account may see them.
   Map<String, dynamic> serverStats = {};
 
-  static const _viewOnly = 'View only for now: add or change this on the website.';
+  static const _viewOnly = 'This cannot be done in the app yet: please use the website.';
 
   /// Connected lists must only ever show server data. Anything already on the phone
   /// (including sample records from old builds) is set aside once, not destroyed.
@@ -373,35 +376,32 @@ class CrmStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _remoteAdd(String m, Rec rec) async {
+  /// The record as the website wants it: chosen names become their numbers.
+  Map<String, dynamic> _payload(String m, Rec rec) {
     final cfg = Modules.byId(m)!, api = ModulePlug.endpoints[m]!;
-    try {
-      final r = await client!.post('/${api.path}', ModuleCodec.toServer(cfg, api, rec));
-      final saved = ModuleCodec.recordFrom(r);
-      final i = list(m).indexOf(rec);
-      if (saved != null && i >= 0) list(m)[i] = {...rec, ...ModuleCodec.fromServer(cfg, api, saved)};
-      _save();
-    } on ApiException catch (e) {
-      list(m).remove(rec);
-      onError?.call(e.message);
-      _save();
+    final body = ModuleCodec.toServer(cfg, api, rec);
+    for (final e in api.ids.entries) {
+      final (lookup, serverKey) = e.value;
+      final name = '${rec[e.key] ?? ''}';
+      body.remove(api.rename[e.key] ?? e.key);
+      for (final r in list(lookup)) {
+        if (name.isNotEmpty && r['name'] == name) body[serverKey] = int.tryParse('${r['id']}') ?? r['id'];
+      }
     }
+    return body;
   }
 
-  Future<void> _remoteWrite(String m, Rec rec, {bool delete = false}) async {
-    final cfg = Modules.byId(m)!, api = ModulePlug.endpoints[m]!;
+  /// Send one change, then reload the list so the screen shows exactly what the website holds.
+  Future<void> _send(String m, Future<dynamic> Function(String to) call) async {
+    final api = ModulePlug.endpoints[m]!;
     try {
-      if (delete) {
-        await client!.delete('/${api.path}/${rec['id']}');
-      } else {
-        await client!.put('/${api.path}/${rec['id']}', ModuleCodec.toServer(cfg, api, rec));
-      }
+      final r = await call('/${api.writePath}');
+      final said = r is Map ? '${r['message'] ?? ''}' : '';
+      onError?.call(said.isEmpty ? 'Saved on the website' : said);
     } on ApiException catch (e) {
-      onError?.call(e.message);
-      // the server is the truth: reload so the screen shows what is really saved
-      if (delete) bin.removeWhere((b) => b['rec'] == rec);
-      await pull(m);
+      onError?.call(e.network ? 'Not saved: ${e.message}' : e.message);
     }
+    await pull(m);
   }
 
   List<Rec> list(String m) => data[m] ??= [];
@@ -412,8 +412,12 @@ class CrmStore extends ChangeNotifier {
   }
 
   void add(String m, Rec rec, {String user = 'Admin'}) {
-    if (readOnly(m)) {
+    if (!can(m, 'add')) {
       onError?.call(_viewOnly);
+      return;
+    }
+    if (isLive(m)) {
+      _send(m, (to) => client!.post(to, _payload(m, rec)));
       return;
     }
     rec['id'] = _id();
@@ -422,34 +426,45 @@ class CrmStore extends ChangeNotifier {
     list(m).insert(0, rec);
     log(user, 'Created', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
     _save();
-    if (isLive(m)) _remoteAdd(m, rec);
   }
 
   void update(String m, Rec rec, {String user = 'Admin'}) {
-    if (readOnly(m)) {
-      onError?.call(_viewOnly);
-      pull(m); // put back what the server has
+    if (isLive(m)) {
+      final status = '${rec['status'] ?? ''}'.toLowerCase();
+      if (can(m, 'decide') && (status == 'approved' || status == 'rejected')) {
+        _send(m, (to) => client!.post('$to/${rec['id']}/decide', {'status': status}));
+      } else if (m == 'tickets' && can(m, 'edit')) {
+        _send(m, (to) => client!.put('$to/${rec['id']}/status', _payload(m, rec)));
+      } else if (can(m, 'edit')) {
+        _send(m, (to) => client!.put('$to/${rec['id']}', _payload(m, rec)));
+      } else {
+        onError?.call(_viewOnly);
+        pull(m); // put back what the server has
+      }
       return;
     }
     log(user, 'Updated', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
     _save();
-    if (isLive(m)) _remoteWrite(m, rec);
   }
 
   void remove(String m, Rec rec, {String user = 'Admin'}) {
-    if (readOnly(m)) {
+    if (!can(m, 'delete')) {
       onError?.call(_viewOnly);
       return;
     }
     list(m).remove(rec);
+    if (isLive(m)) {
+      // the website decides what goes to its own recycle bin
+      _send(m, (to) => client!.delete('$to/${rec['id']}'));
+      return;
+    }
     bin.insert(0, {'module': m, 'deletedAt': DateTime.now().toIso8601String(), 'rec': rec});
     log(user, 'Deleted', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
     _save();
-    if (isLive(m)) _remoteWrite(m, rec, delete: true);
   }
 
   void restore(Rec entry) {
-    if (readOnly('${entry['module']}')) {
+    if (isLive('${entry['module']}')) {
       onError?.call(_viewOnly);
       return;
     }

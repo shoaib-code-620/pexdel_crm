@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'api/module_plug.dart';
 import 'crm_store.dart';
 import 'modules.dart';
 import 'profile.dart';
@@ -38,9 +39,14 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
   ModuleConfig get cfg => widget.cfg;
   bool get viewOnly => widget.readOnly || widget.crm.readOnly(cfg.id);
+  bool get canAdd => !widget.readOnly && widget.crm.can(cfg.id, 'add');
+  bool get canEdit => !widget.readOnly && widget.crm.can(cfg.id, 'edit');
+  bool get canDelete => !widget.readOnly && widget.crm.can(cfg.id, 'delete');
+  bool get canDecide => !widget.readOnly && widget.crm.can(cfg.id, 'decide');
+  ModuleApi? get api => widget.crm.isLive(cfg.id) ? ModulePlug.endpoints[cfg.id] : null;
 
   /// On server lists the status words come from the records themselves.
-  List<String> get statuses => !widget.crm.readOnly(cfg.id) || cfg.statusKey == null
+  List<String> get statuses => !widget.crm.isLive(cfg.id) || cfg.statusKey == null
       ? cfg.statusOptions
       : {for (final r in widget.crm.list(cfg.id)) if ('${r[cfg.statusKey] ?? ''}'.isNotEmpty) '${r[cfg.statusKey]}'}.toList();
   num _n(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
@@ -114,11 +120,24 @@ class _ModuleScreenState extends State<ModuleScreen> {
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), foregroundColor: ink, side: const BorderSide(color: ink, width: 1.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
               onPressed: () { Clipboard.setData(ClipboardData(text: [for (final f in cfg.fields) if ('${r[f.key] ?? ''}'.isNotEmpty) '${f.label}: ${r[f.key]}'].join('\n'))); Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied'))); },
               icon: const Icon(Icons.copy_rounded, size: 18), label: const Text('Copy', style: TextStyle(fontWeight: FontWeight.w700)))),
-            if (!viewOnly) ...[
+            if (canEdit) ...[
               const SizedBox(width: 10),
               Expanded(child: FilledButton.icon(onPressed: () { Navigator.pop(ctx); openForm(r); }, icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit'))),
             ],
           ]),
+          if (canDecide && '${r[cfg.statusKey] ?? ''}'.toLowerCase() == 'pending') ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              for (final a in cfg.actions)
+                Expanded(child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FilledButton(
+                    onPressed: () { Navigator.pop(ctx); r[a.key] = a.value; widget.crm.update(cfg.id, r, user: widget.who); },
+                    child: Text(a.label),
+                  ),
+                )),
+            ]),
+          ],
         ]),
       ),
     );
@@ -178,8 +197,11 @@ class _ModuleScreenState extends State<ModuleScreen> {
       );
 
   void openForm([Rec? rec]) {
+    final server = api;
+    final fields = [for (final f in cfg.fields) if (server?.form == null || server!.form!.contains(f.key)) f];
     final ctrls = {for (final f in cfg.fields) f.key: TextEditingController(text: '${rec?[f.key] ?? ''}')};
-    List<String> opts(Fld f) => f.optionsKey != null ? (widget.dyn[f.optionsKey] ?? const <String>[]) : f.options;
+    // on the website an untouched dropdown must stay empty, not silently take the first choice
+    List<String> opts(Fld f) => server?.options[f.key] ?? (f.optionsKey != null ? [if (server != null) '', ...?widget.dyn[f.optionsKey]] : f.options);
     final lk = widget.lockedKey ?? cfg.statusKey;
     final selects = {
       for (final f in cfg.fields.where((f) => f.type == FT.select))
@@ -198,7 +220,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(rec == null ? 'New ${cfg.singular.toLowerCase()}' : 'Edit ${cfg.singular.toLowerCase()}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 14),
-                for (final f in cfg.fields) ...[
+                for (final f in fields) ...[
                   if (f.type == FT.select)
                     DropdownButtonFormField<String>(
                       initialValue: (opts(f).contains(selects[f.key])) ? selects[f.key] : (opts(f).isEmpty ? null : opts(f).first),
@@ -212,7 +234,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                       maxLines: f.type == FT.multiline ? 3 : 1,
                       keyboardType: f.type == FT.number ? TextInputType.number : f.type == FT.phone ? TextInputType.phone : f.type == FT.email ? TextInputType.emailAddress : null,
                       decoration: InputDecoration(labelText: f.label),
-                      validator: f.required ? (v) => (v == null || v.trim().isEmpty) ? 'Required' : null : null,
+                      validator: (f.required && server?.form == null) || (server?.need.contains(f.key) ?? false) || (server != null && f.required) ? (v) => (v == null || v.trim().isEmpty) ? 'Required' : null : null,
                     ),
                   const SizedBox(height: 10),
                 ],
@@ -222,7 +244,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
                     onPressed: () {
                       if (!formKey.currentState!.validate()) return;
                       final out = rec ?? <String, dynamic>{};
-                      for (final f in cfg.fields) {
+                      for (final f in fields) {
                         if (f.type == FT.select) {
                           out[f.key] = selects[f.key];
                         } else if (f.type == FT.number) {
@@ -259,7 +281,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
     );
   }
 
-  bool get _canBoard => !viewOnly && widget.lockedStatus == null && cfg.statusKey != null && cfg.statusOptions.length > 1;
+  bool get _canBoard => !widget.crm.isLive(cfg.id) && !viewOnly && widget.lockedStatus == null && cfg.statusKey != null && cfg.statusOptions.length > 1;
 
   String _sub(Rec r) => [for (final k in cfg.subKeys) if ('${r[k] ?? ''}'.isNotEmpty) '${r[k]}'].take(2).join(' · ');
 
@@ -339,14 +361,27 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
   Widget _rowOf(Rec r, List<Rec> l) => FadeIn(index: l.indexOf(r), child: Dismissible(
             key: ValueKey(r['id']),
-            direction: viewOnly ? DismissDirection.none : DismissDirection.endToStart,
+            direction: canDelete ? DismissDirection.endToStart : DismissDirection.none,
+            confirmDismiss: api == null ? null : (_) async => await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: Text('Delete this ${cfg.singular.toLowerCase()}?'),
+                    content: Text('“${r[cfg.titleKey] ?? ''}” will be deleted on the website too.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                      TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                    ],
+                  ),
+                ) == true,
             background: Container(
               alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 24), margin: const EdgeInsets.symmetric(vertical: 5),
               decoration: BoxDecoration(color: const Color(0xFFB83A2E), borderRadius: BorderRadius.circular(18)),
               child: const Icon(Icons.delete_outline, color: Colors.white),
             ),
             onDismissed: (_) {
+              final live = api != null;
               widget.crm.remove(cfg.id, r);
+              if (live) return;
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                 content: const Text('Moved to Recycle Bin'),
                 action: SnackBarAction(label: 'Undo', onPressed: () => widget.crm.restore(widget.crm.bin.first)),
@@ -402,7 +437,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
           ]),
         ),
       ]),
-      floatingActionButton: viewOnly ? null : FloatingActionButton.extended(
+      floatingActionButton: !canAdd ? null : FloatingActionButton.extended(
                 onPressed: () {
           openForm();
         },

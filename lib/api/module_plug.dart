@@ -31,10 +31,39 @@ class ModuleApi {
   /// For answers that are not a plain list: builds the rows from `data`.
   final List<Map<String, dynamic>> Function(dynamic data)? extract;
 
-  /// Shown but never written: saving needs the website's form fields, which are not wired yet.
-  final bool readOnly;
+  /// What may be saved: 'add', 'edit', 'delete', 'decide' (approve / reject).
+  final Set<String> writes;
 
-  const ModuleApi(this.path, {this.extract, this.items, this.readOnly = false, this.rename = const {}, this.query = const {}, this.readHook, this.writeHook});
+  /// Where saving goes, when it is not the path the list is read from.
+  final String? savePath;
+
+  /// App fields the website accepts. Null means all of them; others are hidden from the form.
+  final Set<String>? form;
+
+  /// Server fields kept only so that an edit sends them back unchanged.
+  final Set<String> keep;
+
+  /// Fields that must be filled in.
+  final Set<String> need;
+
+  /// app field -> server field, used only when saving.
+  final Map<String, String> send;
+
+  /// app field -> (lookup module, server field): a chosen name is sent as its number.
+  final Map<String, (String, String)> ids;
+
+  /// Sent with every save.
+  final Map<String, Object> fixed;
+
+  /// Dropdown words the server uses, where they differ from the app's.
+  final Map<String, List<String>> options;
+
+  bool get readOnly => writes.isEmpty;
+  String get writePath => savePath ?? path;
+
+  const ModuleApi(this.path, {this.extract, this.items, this.rename = const {}, this.query = const {}, this.readHook, this.writeHook,
+      this.writes = const {}, this.savePath, this.form, this.keep = const {}, this.need = const {}, this.send = const {}, this.ids = const {},
+      this.fixed = const {}, this.options = const {}});
 }
 
 class ModulePlug {
@@ -55,30 +84,84 @@ class ModulePlug {
     'chat', 'wallet', 'recycle', 'hr_dashboard', 'hr_work', 'hr_reports', 'hr_employees', 'hr_appeals',
   };
 
-  /// Expected paths, taken from FULL_API_PROMPT_V2.md. Fix any that the developer named differently.
+  /// Reading paths, and what may be saved. Saving follows the developer's endpoints.md: an action is
+  /// switched on only when the app can send what the website's form needs without blanking anything.
   static const Map<String, ModuleApi> endpoints = {
-    'deals': ModuleApi('web/admin/deals', items: 'deals', readOnly: true),
-    'leads': ModuleApi('web/admin/leads', items: 'leads', readOnly: true, query: {'view': 'all', 'tab': 'all'}, rename: {'trade': 'category'}),
-    'viewrec': ModuleApi('web/admin/viewrec', items: 'signups', readOnly: true, rename: {'trade': 'category'}),
-    'transferred': ModuleApi('web/admin/transferred-leads', items: 'transferred_leads', readOnly: true, rename: {'from_agent': 'agent', 'to_closer': 'closer'}),
-    'team': ModuleApi('web/admin/team', items: 'performers', readOnly: true, rename: {'transfers': 'number_of_transferred'}),
-    'email_templates': ModuleApi('web/admin/email-templates', items: 'templates', readOnly: true, readHook: plainBody),
-    'emails': ModuleApi('web/admin/emails', items: 'emails', readOnly: true, readHook: plainBody),
-    'training': ModuleApi('web/admin/training', items: 'trainings', readOnly: true),
-    'moments': ModuleApi('web/admin/settings/moments', items: 'moments', readOnly: true),
-    'shifts': ModuleApi('web/admin/hr/settings', items: 'shifts', readOnly: true),
-    'holidays': ModuleApi('web/admin/hr/settings', items: 'holidays', readOnly: true),
-    'departments': ModuleApi('lookups', items: 'departments', readOnly: true),
-    'leave_types': ModuleApi('web/admin/hr/leaves', items: 'types', readOnly: true),
-    'leaves': ModuleApi('web/admin/hr/leaves', items: 'requests', readOnly: true, rename: {'leave_type': 'type'}),
-    'kpis': ModuleApi('web/admin/hr/performance', extract: kpiRows, readOnly: true),
-    'jds': ModuleApi('web/admin/hr/performance', extract: jdRows, readOnly: true),
-    'break_appeals': ModuleApi('break-appeals'),
-    'tickets': ModuleApi('web/admin/support', items: 'tickets', readOnly: true, rename: {'client': 'deal', 'notes': 'description'}),
-    'categories': ModuleApi('lookups', items: 'categories', readOnly: true),
-    'states': ModuleApi('lookups', items: 'states', readOnly: true),
-    'headlines': ModuleApi('web/admin/headlines', items: 'headlines', readOnly: true, rename: {'name': 'headline'}),
+    'deals': ModuleApi('web/admin/deals', items: 'deals', writes: {'add', 'delete'},
+        form: {'name', 'value', 'charge_payment', 'remaining_payment', 'closed_by', 'closer_by', 'status', 'business_owner_name', 'business_number', 'business_email', 'business_address', 'services_offered'}),
+    'leads': ModuleApi('web/admin/leads', items: 'leads', query: {'view': 'all', 'tab': 'all'}, rename: {'trade': 'category'}, writes: {'add', 'delete'},
+        form: {'business_name', 'name', 'phone', 'email', 'trade', 'state', 'city', 'address', 'website', 'source', 'notes'},
+        send: {'city': 'city_name'}, ids: {'trade': ('categories', 'business_category_id'), 'state': ('states', 'usa_state_id')}, fixed: {'lead_form': 1}, need: {'business_name', 'phone'}),
+    'viewrec': ModuleApi('web/admin/viewrec', items: 'signups', rename: {'trade': 'category'}, writes: {'add', 'delete'},
+        form: {'name', 'business_name', 'phone', 'email', 'trade', 'state', 'website', 'notes'},
+        ids: {'trade': ('categories', 'business_category_id'), 'state': ('states', 'usa_state_id')}),
+    'transferred': ModuleApi('web/admin/transferred-leads', items: 'transferred_leads', rename: {'from_agent': 'agent', 'to_closer': 'closer'}),
+    'team': ModuleApi('web/admin/team', items: 'performers', rename: {'transfers': 'number_of_transferred'}),
+    'email_templates': ModuleApi('web/admin/email-templates', items: 'templates', readHook: plainBody, writes: {'add', 'delete'},
+        form: {'name', 'subject', 'body_html'}, writeHook: htmlBody, need: {'name', 'subject', 'body_html'}),
+    'emails': ModuleApi('web/admin/emails', items: 'emails', readHook: plainBody),
+    'training': ModuleApi('web/admin/training', items: 'trainings', writes: {'add', 'delete'},
+        form: {'kind', 'title', 'body', 'media_url', 'is_pinned'}, writeHook: trainingBody),
+    'moments': ModuleApi('web/admin/settings/moments', items: 'moments', writes: {'add', 'edit', 'delete'},
+        form: {'name', 'minutes', 'message', 'is_active'}, keep: {'icon'}, writeHook: momentBody, need: {'name', 'minutes', 'message'}),
+    'shifts': ModuleApi('web/admin/hr/settings', items: 'shifts', savePath: 'web/admin/hr/settings/shifts', writes: {'add', 'edit', 'delete'},
+        keep: {'is_active'}, writeHook: shiftBody, need: {'name', 'start_time', 'end_time'}),
+    'holidays': ModuleApi('web/admin/hr/settings', items: 'holidays', savePath: 'web/admin/hr/settings/holidays', writes: {'add', 'edit', 'delete'},
+        keep: {'is_active'}, writeHook: activeBody, need: {'name', 'start_date'}),
+    'departments': ModuleApi('lookups', items: 'departments', savePath: 'web/admin/hr/settings/departments', writes: {'add', 'delete'}),
+    'leave_types': ModuleApi('web/admin/hr/leaves', items: 'types', savePath: 'web/admin/hr/leave-types', writes: {'add', 'edit', 'delete'},
+        rename: {'paid': 'is_paid'}, keep: {'requires_attachment', 'colour', 'is_active'}, readHook: paidWord, writeHook: paidFlag),
+    'leaves': ModuleApi('web/admin/hr/leaves', items: 'requests', rename: {'leave_type': 'type'}, writes: {'decide', 'delete'}, savePath: 'web/admin/hr/leaves'),
+    'kpis': ModuleApi('web/admin/hr/performance', extract: kpiRows),
+    'jds': ModuleApi('web/admin/hr/performance', extract: jdRows),
+    'break_appeals': ModuleApi('break-appeals', writes: {'add', 'edit', 'delete'}),
+    'tickets': ModuleApi('web/admin/support', items: 'tickets', rename: {'client': 'deal', 'notes': 'description'}, writes: {'edit'}, savePath: 'web/admin/support/tickets',
+        form: {'status', 'priority'}, options: {'status': ['pending_verification', 'in_progress', 'resolved', 'refunded', 'chargeback'], 'priority': ['low', 'normal', 'high', 'urgent']}),
+    'categories': ModuleApi('lookups', items: 'categories', savePath: 'web/admin/categories', writes: {'add', 'edit', 'delete'}, writeHook: activeBody),
+    'states': ModuleApi('lookups', items: 'states', savePath: 'web/admin/usa-states', writes: {'add', 'edit', 'delete'}, writeHook: activeBody),
+    'headlines': ModuleApi('web/admin/headlines', items: 'headlines', rename: {'name': 'headline'}, writes: {'add', 'edit', 'delete'}, form: {'name'}, writeHook: activeBody),
   };
+
+  // ---- shaping what is sent
+  static Rec activeBody(Rec b) => b..putIfAbsent('is_active', () => true);
+
+  static String _hhmm(dynamic v) => RegExp(r'\d{1,2}:\d{2}').firstMatch('$v')?.group(0)?.padLeft(5, '0') ?? '$v';
+
+  static Rec shiftBody(Rec b) {
+    for (final k in ['start_time', 'end_time']) {
+      if (b[k] != null) b[k] = _hhmm(b[k]);
+    }
+    return activeBody(b);
+  }
+
+  static Rec momentBody(Rec b) {
+    if (b['is_active'] == null || b['is_active'] == '') b['is_active'] = true;
+    if (!RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch('${b['tone'] ?? ''}')) b.remove('tone');
+    if ('${b['icon'] ?? ''}'.isEmpty) b.remove('icon');
+    return b;
+  }
+
+  static Rec htmlBody(Rec b) {
+    final t = '${b['body_html'] ?? ''}';
+    b['body_html'] = t.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\n', '<br>');
+    return b;
+  }
+
+  static Rec trainingBody(Rec b) {
+    b['kind'] = const {'Written': 'text', 'Recording': 'video', 'Voice note': 'voice'}['${b['kind']}'] ?? 'text';
+    if ('${b['media_url'] ?? ''}'.isEmpty) b.remove('media_url');
+    return b;
+  }
+
+  static Rec paidWord(Rec r) {
+    if (r['paid'] is bool) r['paid'] = r['paid'] == true ? 'Paid' : 'Unpaid';
+    return r;
+  }
+
+  static Rec paidFlag(Rec b) {
+    b['is_paid'] = b['is_paid'] != 'Unpaid';
+    return activeBody(b);
+  }
 
   /// Emails arrive as web pages; show their words only.
   static Rec plainBody(Rec r) {
@@ -171,7 +254,7 @@ class ModuleCodec {
       // amounts arrive as text ("100.00")
       if (f.type == FT.number && v is String && num.tryParse(v) != null) out[f.key] = num.parse(v);
     }
-    final keep = {'id', 'createdAt', 'created_by', for (final f in cfg.fields) f.key}..remove('id_card_number');
+    final keep = {'id', 'createdAt', 'created_by', ...api.keep, for (final f in cfg.fields) f.key}..remove('id_card_number');
     out.removeWhere((k, _) => !keep.contains(k));
     out['id'] = '${out['id']}';
     return api.readHook?.call(out) ?? out;
@@ -187,12 +270,18 @@ class ModuleCodec {
   static Map<String, dynamic> toServer(ModuleConfig cfg, ModuleApi api, Rec rec) {
     final body = <String, dynamic>{};
     for (final f in cfg.fields) {
-      if (!rec.containsKey(f.key)) continue;
+      if (!rec.containsKey(f.key) || (api.form != null && !api.form!.contains(f.key) && !(f.key == 'tone' && api.writeHook == ModulePlug.momentBody))) continue;
       dynamic v = rec[f.key];
       if (f.type == FT.number) v = v is num ? v : (num.tryParse('$v') ?? 0);
       if (f.type == FT.select && f.options.contains('Yes') && f.options.contains('No')) v = v == 'Yes';
-      body[api.rename[f.key] ?? f.key] = v;
+      // an untouched optional box is left out rather than sent as an empty value
+      if (v == '' && !api.need.contains(f.key)) continue;
+      body[api.send[f.key] ?? api.rename[f.key] ?? f.key] = v;
     }
+    for (final k in api.keep) {
+      if (rec[k] != null && rec[k] != '') body[k] = rec[k];
+    }
+    body.addAll(api.fixed);
     return api.writeHook?.call(body) ?? body;
   }
 
