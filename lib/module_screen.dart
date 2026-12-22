@@ -37,6 +37,12 @@ class _ModuleScreenState extends State<ModuleScreen> {
   }
 
   ModuleConfig get cfg => widget.cfg;
+  bool get viewOnly => widget.readOnly || widget.crm.readOnly(cfg.id);
+
+  /// On server lists the status words come from the records themselves.
+  List<String> get statuses => !widget.crm.readOnly(cfg.id) || cfg.statusKey == null
+      ? cfg.statusOptions
+      : {for (final r in widget.crm.list(cfg.id)) if ('${r[cfg.statusKey] ?? ''}'.isNotEmpty) '${r[cfg.statusKey]}'}.toList();
   num _n(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
 
   List<Rec> get items {
@@ -108,7 +114,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), foregroundColor: ink, side: const BorderSide(color: ink, width: 1.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
               onPressed: () { Clipboard.setData(ClipboardData(text: [for (final f in cfg.fields) if ('${r[f.key] ?? ''}'.isNotEmpty) '${f.label}: ${r[f.key]}'].join('\n'))); Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied'))); },
               icon: const Icon(Icons.copy_rounded, size: 18), label: const Text('Copy', style: TextStyle(fontWeight: FontWeight.w700)))),
-            if (!widget.readOnly) ...[
+            if (!viewOnly) ...[
               const SizedBox(width: 10),
               Expanded(child: FilledButton.icon(onPressed: () { Navigator.pop(ctx); openForm(r); }, icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit'))),
             ],
@@ -253,7 +259,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
     );
   }
 
-  bool get _canBoard => !widget.readOnly && widget.lockedStatus == null && cfg.statusKey != null && cfg.statusOptions.length > 1;
+  bool get _canBoard => !viewOnly && widget.lockedStatus == null && cfg.statusKey != null && cfg.statusOptions.length > 1;
 
   String _sub(Rec r) => [for (final k in cfg.subKeys) if ('${r[k] ?? ''}'.isNotEmpty) '${r[k]}'].take(2).join(' · ');
 
@@ -333,7 +339,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
 
   Widget _rowOf(Rec r, List<Rec> l) => FadeIn(index: l.indexOf(r), child: Dismissible(
             key: ValueKey(r['id']),
-            direction: widget.readOnly ? DismissDirection.none : DismissDirection.endToStart,
+            direction: viewOnly ? DismissDirection.none : DismissDirection.endToStart,
             background: Container(
               alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 24), margin: const EdgeInsets.symmetric(vertical: 5),
               decoration: BoxDecoration(color: const Color(0xFFB83A2E), borderRadius: BorderRadius.circular(18)),
@@ -396,7 +402,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
           ]),
         ),
       ]),
-      floatingActionButton: widget.readOnly ? null : FloatingActionButton.extended(
+      floatingActionButton: viewOnly ? null : FloatingActionButton.extended(
                 onPressed: () {
           openForm();
         },
@@ -407,15 +413,19 @@ class _ModuleScreenState extends State<ModuleScreen> {
           onChanged: (v) => setState(() => q = v),
           decoration: const InputDecoration(hintText: 'Search…', prefixIcon: Icon(Icons.search), isDense: true),
         ),
-        if (!board && cfg.statusKey != null && widget.lockedStatus == null && cfg.statusOptions.isNotEmpty)
+        if (!board && cfg.statusKey != null && widget.lockedStatus == null && statuses.isNotEmpty)
           SizedBox(
             height: 48,
             child: ListView(scrollDirection: Axis.horizontal, children: [
               Padding(padding: const EdgeInsets.only(right: 8, top: 8), child: ChoiceChip(label: const Text('All'), selected: filter == null, onSelected: (_) => setState(() => filter = null))),
-              for (final s in cfg.statusOptions)
+              for (final s in statuses)
                 Padding(padding: const EdgeInsets.only(right: 8, top: 8), child: ChoiceChip(label: Text(s), selected: filter == s, onSelected: (_) => setState(() => filter = filter == s ? null : s))),
             ]),
           ),
+        if (widget.crm.denied[cfg.id] != null)
+          Padding(padding: const EdgeInsets.only(top: 10), child: Text(widget.crm.denied[cfg.id]!, style: const TextStyle(fontWeight: FontWeight.w700)))
+        else if (widget.crm.loading.contains(cfg.id))
+          const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(color: brand)),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Text(
@@ -434,7 +444,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
             buildDefaultDragHandles: false,
             onReorderStart: (_) => HapticFeedback.mediumImpact(),
             proxyDecorator: (child, _, __) => Material(color: Colors.transparent, child: Transform.scale(scale: 1.02, child: child)),
-            onReorderItem: widget.readOnly ? (_, __) {} : (o, n) {
+            onReorderItem: viewOnly ? (_, __) {} : (o, n) {
               HapticFeedback.selectionClick();
               final visible = [for (final r in l) '${r['id']}'];
               visible.insert(n, visible.removeAt(o));
@@ -445,7 +455,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
             },
             children: [
               for (var i = 0; i < l.length; i++)
-                ReorderableDelayedDragStartListener(key: ValueKey('row${l[i]['id']}'), index: i, enabled: !widget.readOnly, child: _rowOf(l[i], l)),
+                ReorderableDelayedDragStartListener(key: ValueKey('row${l[i]['id']}'), index: i, enabled: !viewOnly, child: _rowOf(l[i], l)),
             ],
           ),
       ])),

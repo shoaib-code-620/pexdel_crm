@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'dart:io' show Platform;
 import '../models.dart';
 import 'api_client.dart';
@@ -48,7 +49,28 @@ class ApiService {
   }
 
   // ---- users (admin; not in batch 1 yet)
-  Future<List<AppUser>> users() async => _list(await c.get(Endpoints.users)).map((j) => _user(j, j['permissions'])).toList();
+  Future<List<AppUser>> users() async {
+    final d = _d(await c.get('/web/admin/users'));
+    final rows = d is Map && d['users'] is List ? d['users'] as List : const [];
+    return [
+      for (final j in rows)
+        if (j is Map)
+          _user({
+            ...j,
+            'role_label': j['custom_role'] is Map ? j['custom_role']['name'] : null,
+            'designation': j['employee_profile'] is Map ? j['employee_profile']['designation'] : null,
+            'department': j['employee_profile'] is Map ? j['employee_profile']['department'] : null,
+            'contact': j['employee_profile'] is Map ? j['employee_profile']['contact_no'] : null,
+            'salary': j['monthly_salary'],
+          })..active = j['is_active'] != 0 && j['is_active'] != false,
+    ];
+  }
+
+  /// Owner only. null when the server holds only a one-way hash for that person.
+  Future<Map<String, String?>> passwords() async {
+    final d = _d(await c.get('/users/passwords'));
+    return {for (final e in (d is List ? d : const [])) if (e is Map) '${e['user_id']}': e['password']?.toString()};
+  }
 
   // ---- attendance (the server records the time; occurredAt is only sent for actions queued offline)
   Map<String, dynamic> _at(DateTime? at, [Map<String, dynamic>? more]) =>
@@ -145,12 +167,23 @@ class ApiService {
             .toList(),
       );
 
+  /// A date the app cannot read must never stop the rest of the refresh.
+  DateTime _when(dynamic v) {
+    final d = DateTime.tryParse('$v');
+    if (d != null) return d.toLocal();
+    try {
+      return DateFormat('d MMM yyyy, hh:mm a', 'en_US').parse('$v'); // the website's "19 Dec 2026, 12:35 AM"
+    } on FormatException {
+      return DateTime.now();
+    }
+  }
+
   Announcement _announcement(dynamic j) => Announcement(
         id: '${j['id']}', title: '${j['title']}', body: '${j['body'] ?? ''}',
-        createdAt: DateTime.parse('${j['created_at']}').toLocal());
+        createdAt: _when(j['created_at'] ?? j['date'] ?? j['published_at'] ?? j['when']));
 
   AppNotification _notification(dynamic j) => AppNotification(
         id: '${j['id']}', title: '${j['title']}', body: '${j['message'] ?? j['body'] ?? ''}',
-        toUserId: j['user_id']?.toString(), createdAt: DateTime.parse('${j['created_at']}').toLocal(),
+        toUserId: j['user_id']?.toString(), createdAt: _when(j['created_at'] ?? j['date'] ?? j['published_at'] ?? j['when']),
         readBy: (j['read'] == true || j['read_at'] != null) ? ['me'] : []);
 }

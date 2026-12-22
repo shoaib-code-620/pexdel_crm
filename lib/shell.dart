@@ -17,6 +17,7 @@ import 'modules.dart';
 import 'pages.dart';
 import 'profile.dart';
 import 'screens.dart';
+import 'server_pages.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'website_extras.dart';
@@ -137,6 +138,10 @@ class _AdminShellState extends State<AdminShell> {
   /// to the home page, and only a second back within two seconds leaves the app.
   void _onBack(bool didPop, String cur) {
     if (didPop) return;
+    if (shellKey.currentState?.isDrawerOpen ?? false) {
+      shellKey.currentState!.closeDrawer();
+      return;
+    }
     if (dashEditing.value) {
       dashEditing.value = false;
       return;
@@ -190,6 +195,22 @@ class _AdminShellState extends State<AdminShell> {
     if (p.startsWith('c_')) {
       final item = navItems.firstWhere((n) => n.id == p);
       return _mod(Modules.deals, title: item.title, lockedStatus: p.substring(2), lockedKey: 'client_status');
+    }
+    // connected to the server: show the website's own figures instead of what is on the phone
+    final client = s.client;
+    if (s.remote && client != null) {
+      ServerPage server(String title, String path, Sections Function(dynamic) read, {String? note}) =>
+          ServerPage(client, title, path, read, note: note, key: ValueKey(p));
+      switch (p) {
+        case 'chat': return server('Team Chat', '/web/chat', chatPage, note: 'To read or send messages, use the website for now.');
+        case 'wallet': return server('My Wallet', '/web/admin/wallet', walletPage);
+        case 'recycle': return server('Recycle Bin', '/web/admin/recycle-bin', recyclePage, note: 'Restore or purge on the website.');
+        case 'hr_dashboard': return server('HR Dashboard', '/web/admin/hr/dashboard', hrDashboardPage);
+        case 'hr_work': return server('Team Work Record', '/web/admin/hr/work-record', workRecordPage);
+        case 'hr_reports': return server('Attendance Reports', '/web/admin/hr/reports', reportsPage);
+        case 'hr_employees': return server('Employee Records', '/web/admin/hr/employees', employeesPage);
+        case 'hr_appeals': return server('Break Appeals', '/web/admin/attendance/pending-appeals', appealsPage, note: 'Approve or decline on the website.');
+      }
     }
     switch (p) {
       case 'dashboard': return DashboardScreen(s, crm, go);

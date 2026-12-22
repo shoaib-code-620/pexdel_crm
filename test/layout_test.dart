@@ -16,7 +16,7 @@ void main() {
     expect(c.list('deals'), isEmpty);
     expect(c.list('leads'), isEmpty);
     expect(c.list('team'), isEmpty);
-    expect(c.list('departments'), isNotEmpty); // lookup lists still get sensible defaults
+    expect(c.list('departments'), isEmpty); // filled from the server
   });
 
   test('dashboard starts with every section in the default order', () async {

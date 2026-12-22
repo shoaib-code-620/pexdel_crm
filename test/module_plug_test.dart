@@ -30,12 +30,12 @@ void main() {
         const ModuleApi('leads', rename: {'phone': 'phone_number'}),
         {'id': 7, 'name': 'Davis', 'phone_number': '555', 'trade': {'id': 2, 'name': 'Plumbing'}, 'notes': null, 'created_at': '2026-12-09T10:00:00+05:00', 'extra': 5},
       );
-      expect(r['id'], 7);
+      expect(r['id'], '7');
       expect(r['phone'], '555');
       expect(r['trade'], 'Plumbing');
       expect(r['notes'], '');
       expect(r['createdAt'], '2026-12-09T10:00:00+05:00');
-      expect(r['extra'], 5); // unknown fields are kept, not dropped
+      expect(r.containsKey('extra'), isFalse); // only what a screen shows is stored
       expect(r['email'], ''); // missing fields never become null
     });
 
@@ -50,6 +50,71 @@ void main() {
     test('sends only known fields, with renames', () {
       final body = ModuleCodec.toServer(cfg, const ModuleApi('leads', rename: {'phone': 'phone_number'}), {'name': 'A', 'phone': '1', 'createdAt': 'x', 'id': 9});
       expect(body, {'name': 'A', 'phone_number': '1'});
+    });
+  });
+
+
+  group('connected to the website mirror', () {
+    tearDown(() => ModulePlug.live.clear());
+
+    Future<CrmStore> store(http.Response Function(http.Request) h, List<String> calls, [Map<String, Object> seed = const {}]) async {
+      SharedPreferences.setMockInitialValues(seed);
+      ModulePlug.live
+        ..clear()
+        ..add('deals');
+      final c = CrmStore();
+      await c.init();
+      c.client = ApiClient(client: MockClient((r) async {
+        calls.add('${r.method} ${r.url.path}');
+        return h(r);
+      }));
+      return c;
+    }
+
+    final answer = {
+      'ok': true,
+      'data': {
+        'deals': {
+          'data': [
+            {'id': 3, 'name': 'Acme', 'value': '900.00', 'status': 'WON', 'closed_by': 'Sam', 'client_status': null,
+             'created_at': '2026-12-16T20:14:30.000000Z', 'agent': {'email': 'x@example.com', 'monthly_salary': '50000.00'}},
+          ],
+          'meta': {'page': 1, 'last_page': 1},
+        },
+      },
+    };
+
+    test('reads the nested list and stores no staff records', () async {
+      final calls = <String>[];
+      final c = await store((_) => json(answer), calls);
+      await c.pull('deals');
+      expect(calls, ['GET /crm/api/v1/web/admin/deals']);
+      final d = c.list('deals').single;
+      expect(d['name'], 'Acme');
+      expect(d['id'], '3');
+      expect(d.containsKey('agent'), isFalse);
+      expect(d['value'], 900);
+      expect(c.revenue, 900);
+    });
+
+    test('nothing is ever written to the server', () async {
+      final calls = <String>[];
+      final c = await store((_) => json(answer), calls);
+      await c.pull('deals');
+      calls.clear();
+      c.add('deals', {'name': 'New', 'value': 1});
+      c.remove('deals', c.list('deals').first);
+      await Future.delayed(const Duration(milliseconds: 50));
+      expect(calls.where((x) => !x.startsWith('GET')), isEmpty);
+      expect(c.list('deals').single['name'], 'Acme');
+    });
+
+    test('old phone records are set aside, and a refused account sees an empty list', () async {
+      final c = await store((_) => json({'ok': false, 'message': 'No access'}, 403), [], {'crm_v3': true, 'crm_deals': '[{"id":"1","name":"Sample"}]'});
+      expect(c.list('deals'), isEmpty);
+      await c.pull('deals');
+      expect(c.list('deals'), isEmpty);
+      expect(c.denied['deals'], 'No access');
     });
   });
 
@@ -72,7 +137,7 @@ void main() {
       crm.onError = (m) => error = m;
       ModulePlug.live
         ..clear()
-        ..add('leads');
+        ..add('break_appeals');
     }
 
     tearDown(() => ModulePlug.live.clear());
@@ -80,45 +145,45 @@ void main() {
     test('a module that is not switched on never calls the server', () async {
       await setup((_) => json({'ok': true, 'data': []}));
       ModulePlug.live.clear();
-      await crm.pull('leads');
-      crm.add('leads', {'name': 'Local only'});
+      await crm.pull('break_appeals');
+      crm.add('break_appeals', {'reason': 'Local only'});
       expect(calls, isEmpty);
     });
 
     test('pull loads every page and replaces the sample data', () async {
       await setup((req) {
         final page = int.parse(req.url.queryParameters['page']!);
-        return json({'ok': true, 'data': [{'id': page * 10, 'name': 'Lead $page'}], 'meta': {'page': page, 'last_page': 3}});
+        return json({'ok': true, 'data': [{'id': page * 10, 'reason': 'Lead $page'}], 'meta': {'page': page, 'last_page': 3}});
       });
-      await crm.pull('leads');
-      expect(crm.list('leads').map((e) => e['name']), ['Lead 1', 'Lead 2', 'Lead 3']);
+      await crm.pull('break_appeals');
+      expect(crm.list('break_appeals').map((e) => e['reason']), ['Lead 1', 'Lead 2', 'Lead 3']);
       expect(calls.length, 3);
     });
 
     test('a failed or garbled pull keeps the saved data and does not throw', () async {
-      await setup((_) => json({'ok': true, 'data': [{'id': 1, 'name': 'Kept'}], 'meta': {'last_page': 1}}));
-      await crm.pull('leads');
+      await setup((_) => json({'ok': true, 'data': [{'id': 1, 'reason': 'Kept'}], 'meta': {'last_page': 1}}));
+      await crm.pull('break_appeals');
       await setup2(crm, (_) => http.Response('<html>oops</html>', 500));
-      await crm.pull('leads', quiet: false);
-      expect(crm.list('leads').first['name'], 'Kept');
+      await crm.pull('break_appeals', quiet: false);
+      expect(crm.list('break_appeals').first['reason'], 'Kept');
     });
 
     test('create posts the record and adopts the server id', () async {
       await setup((req) => req.method == 'POST'
-          ? json({'ok': true, 'data': {'id': 42, 'name': 'New', 'created_at': '2026-12-09T10:00:00+05:00'}}, 201)
+          ? json({'ok': true, 'data': {'id': 42, 'reason': 'New', 'created_at': '2026-12-09T10:00:00+05:00'}}, 201)
           : json({'ok': true, 'data': []}));
-      crm.add('leads', {'name': 'New', 'phone': '1'});
+      crm.add('break_appeals', {'reason': 'New', 'phone': '1'});
       await Future.delayed(const Duration(milliseconds: 50));
-      expect(calls, contains('POST /crm/api/v1/leads'));
-      expect(crm.list('leads').first['id'], 42);
+      expect(calls, contains('POST /crm/api/v1/break-appeals'));
+      expect(crm.list('break_appeals').first['id'], '42');
     });
 
     test('create that the server refuses is removed again and the message is shown', () async {
-      await setup((_) => json({'ok': false, 'message': 'Invalid', 'errors': {'name': ['The name field is required.']}}, 422));
-      final before = crm.list('leads').length;
-      crm.add('leads', {'name': ''});
+      await setup((_) => json({'ok': false, 'message': 'Invalid', 'errors': {'reason': ['The name field is required.']}}, 422));
+      final before = crm.list('break_appeals').length;
+      crm.add('break_appeals', {'reason': ''});
       await Future.delayed(const Duration(milliseconds: 50));
-      expect(crm.list('leads').length, before);
+      expect(crm.list('break_appeals').length, before);
       expect(error, isNotNull);
     });
 
@@ -127,14 +192,14 @@ void main() {
       await setup((req) {
         if (req.method == 'PUT') return json({'ok': false, 'message': 'No permission', 'code': 'no_permission'}, 403);
         phase++;
-        return json({'ok': true, 'data': [{'id': 1, 'name': 'Server value'}], 'meta': {'last_page': 1}});
+        return json({'ok': true, 'data': [{'id': 1, 'reason': 'Server value'}], 'meta': {'last_page': 1}});
       });
-      await crm.pull('leads');
-      final rec = crm.list('leads').first;
-      rec['name'] = 'Edited on phone';
-      crm.update('leads', rec);
+      await crm.pull('break_appeals');
+      final rec = crm.list('break_appeals').first;
+      rec['reason'] = 'Edited on phone';
+      crm.update('break_appeals', rec);
       await Future.delayed(const Duration(milliseconds: 100));
-      expect(crm.list('leads').first['name'], 'Server value');
+      expect(crm.list('break_appeals').first['reason'], 'Server value');
       expect(error, 'No permission');
       expect(phase, greaterThanOrEqualTo(2));
     });

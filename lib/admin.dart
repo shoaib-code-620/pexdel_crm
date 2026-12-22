@@ -1,3 +1,4 @@
+import 'api/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -157,6 +158,24 @@ class _UsersScreenState extends State<UsersScreen> {
   CrmStore get crm => widget.crm;
   final _shown = <String>{}; // users whose password is revealed right now
   bool get _allShown => s.users.isNotEmpty && s.users.every((u) => _shown.contains(u.id));
+  Map<String, String?>? _server; // passwords fetched from the server, never saved on the phone
+
+  String _pw(AppUser u) => s.remote ? (_server?[u.id] ?? '') : u.password;
+
+  /// Fetches the passwords once. False when the server cannot give them yet.
+  Future<bool> _loadPasswords() async {
+    if (!s.remote || _server != null) return true;
+    try {
+      final got = await s.api!.passwords();
+      if (mounted) setState(() => _server = got);
+      return true;
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.status == 404 ? 'Showing passwords is not switched on on the server yet.' : e.message)));
+      }
+      return false;
+    }
+  }
 
   void _open(BuildContext c, AppUser? u) => Navigator.push(c, MaterialPageRoute(builder: (_) => UserEditor(s, crm, u)));
 
@@ -164,18 +183,19 @@ class _UsersScreenState extends State<UsersScreen> {
   bool get _canSee => s.me!.isOwner;
 
   Widget _passwordLine(AppUser u) {
-    final has = u.password.isNotEmpty;
+    final pw = _pw(u);
+    final has = pw.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: InkWell(
-        onTap: has ? () { Clipboard.setData(ClipboardData(text: u.password)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password copied'))); } : null,
+        onTap: has ? () { Clipboard.setData(ClipboardData(text: pw)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password copied'))); } : null,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(color: butter.withValues(alpha: .55), borderRadius: BorderRadius.circular(10)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.key_rounded, size: 15),
             const SizedBox(width: 6),
-            Flexible(child: Text(has ? u.password : 'Not available: the server keeps passwords scrambled', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, fontFamily: has ? 'monospace' : null))),
+            Flexible(child: Text(has ? pw : 'Not available: the server keeps passwords scrambled', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, fontFamily: has ? 'monospace' : null))),
             if (has) ...[const SizedBox(width: 8), const Icon(Icons.copy_rounded, size: 14, color: Colors.black45)],
           ]),
         ),
@@ -189,7 +209,9 @@ class _UsersScreenState extends State<UsersScreen> {
         decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(18), border: Border.all(color: hair)),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: () => _open(context, u),
+          onTap: () => s.remote
+              ? ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('View only for now: change users on the website.')))
+              : _open(context, u),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -210,10 +232,14 @@ class _UsersScreenState extends State<UsersScreen> {
                   IconButton(
                     tooltip: _shown.contains(u.id) ? 'Hide password' : 'Show password',
                     visualDensity: VisualDensity.compact,
-                    onPressed: () { HapticFeedback.selectionClick(); setState(() => _shown.contains(u.id) ? _shown.remove(u.id) : _shown.add(u.id)); },
+                    onPressed: () async {
+                      HapticFeedback.selectionClick();
+                      if (!_shown.contains(u.id) && !await _loadPasswords()) return;
+                      if (mounted) setState(() => _shown.contains(u.id) ? _shown.remove(u.id) : _shown.add(u.id));
+                    },
                     icon: Icon(_shown.contains(u.id) ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                   ),
-                Switch(value: u.active, onChanged: u.id == s.me!.id ? null : (v) { u.active = v; s.touch(); crm.log(s.me!.name, v ? 'Enabled User' : 'Disabled User', u.name); }),
+                Switch(value: u.active, onChanged: s.remote || u.id == s.me!.id ? null : (v) { u.active = v; s.touch(); crm.log(s.me!.name, v ? 'Enabled User' : 'Disabled User', u.name); }),
               ],
             ]),
           ),
@@ -226,7 +252,7 @@ class _UsersScreenState extends State<UsersScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: topBar(context, 'User Management'),
-      floatingActionButton: FloatingActionButton.extended(onPressed: () => _open(context, null), icon: const Icon(Icons.add), label: const Text('Add user')),
+      floatingActionButton: s.remote ? null : FloatingActionButton.extended(onPressed: () => _open(context, null), icon: const Icon(Icons.add), label: const Text('Add user')),
       body: ReorderableListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 140),
         buildDefaultDragHandles: false,
@@ -237,7 +263,11 @@ class _UsersScreenState extends State<UsersScreen> {
             if (_canSee)
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(foregroundColor: ink, side: const BorderSide(color: ink, width: 1.3), visualDensity: VisualDensity.compact),
-                onPressed: () { HapticFeedback.selectionClick(); setState(() { if (_allShown) { _shown.clear(); } else { _shown.addAll(s.users.map((u) => u.id)); } }); },
+                onPressed: () async {
+                  HapticFeedback.selectionClick();
+                  if (!_allShown && !await _loadPasswords()) return;
+                  if (mounted) setState(() { if (_allShown) { _shown.clear(); } else { _shown.addAll(s.users.map((u) => u.id)); } });
+                },
                 icon: Icon(_allShown ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 17),
                 label: Text(_allShown ? 'Hide passwords' : 'Show passwords', style: const TextStyle(fontWeight: FontWeight.w700)),
               ),

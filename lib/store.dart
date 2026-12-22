@@ -69,6 +69,8 @@ class AppStore extends ChangeNotifier {
       };
       _queue = (jsonDecode(_p.getString('queue') ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)).toList();
     }
+    // demo accounts left over from an earlier demo build have no place in the live app
+    if (remote) users.removeWhere((u) => RegExp(r'^u[1-5]$').hasMatch(u.id) && u.email.endsWith('@sis.com'));
     if (users.isEmpty && !remote) {
       users = [
         AppUser(id: 'u1', name: 'Owner', email: 'admin@sis.com', password: 'Admin@123', role: 'superadmin', username: 'owner'),
@@ -208,12 +210,17 @@ class AppStore extends ChangeNotifier {
           if (e.unauthorized) rethrow;
         }
       }
-      announcements = await api!.announcements();
-      final mineRead = me!.id;
-      notifications = (await api!.notifications()).map((n) {
-        if (n.readBy.isNotEmpty) n.readBy = [mineRead];
-        return n;
-      }).toList();
+      // each part stands alone: one odd answer must not stop the ones after it
+      try {
+        announcements = await api!.announcements();
+      } on FormatException {/* keep the saved copy */}
+      try {
+        final mineRead = me!.id;
+        notifications = (await api!.notifications()).map((n) {
+          if (n.readBy.isNotEmpty) n.readBy = [mineRead];
+          return n;
+        }).toList();
+      } on FormatException {/* keep the saved copy */}
       if (me!.can('users')) {
         try {
           final list = await api!.users();

@@ -38,6 +38,17 @@ void main() async {
   final crm = CrmStore();
   await crm.init();
   crm.client = store.client;
+  var signedIn = store.me?.id;
+  store.addListener(() {
+    final now = store.me?.id;
+    if (now == signedIn) return;
+    signedIn = now;
+    if (now == null) {
+      crm.clearServerData();
+    } else {
+      crm.pullAllLive();
+    }
+  });
   crm.onError = (m) => messengerKey.currentState?..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(m)));
   store.afterRefresh = crm.pullAllLive;
   store.onError = (m) => messengerKey.currentState?..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(m)));

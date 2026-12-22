@@ -314,7 +314,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       Text('${d['closed_by'] ?? ''}', style: const TextStyle(color: Colors.black54, fontSize: 12.5)),
                     ])),
                     Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Text(money(d['value'] is num ? d['value'] : 0), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                      Text(money(num.tryParse('${d['value']}') ?? 0), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                       const SizedBox(height: 4),
                       StatusChip('${d['status']}'),
                     ]),

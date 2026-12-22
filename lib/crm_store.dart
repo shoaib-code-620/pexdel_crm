@@ -125,6 +125,7 @@ class CrmStore extends ChangeNotifier {
       await _p.setBool('crm_v3', true);
       _save();
     }
+    _dropLocalCopies(); // after the first-run seed, so connected lists start empty
   }
 
   String _id() => DateTime.now().microsecondsSinceEpoch.toString();
@@ -250,6 +251,60 @@ class CrmStore extends ChangeNotifier {
   final Map<String, DateTime> pulledAt = {};
 
   bool isLive(String m) => ApiConfig.useApi && client != null && ModulePlug.isLive(m);
+  bool readOnly(String m) => isLive(m) && ModulePlug.isReadOnly(m);
+
+  /// Why a connected list is empty (usually: this account may not open it).
+  final Map<String, String> denied = {};
+
+  /// The website's own dashboard figures, when this account may see them.
+  Map<String, dynamic> serverStats = {};
+
+  static const _viewOnly = 'View only for now: add or change this on the website.';
+
+  /// Connected lists must only ever show server data. Anything already on the phone
+  /// (including sample records from old builds) is set aside once, not destroyed.
+  void _dropLocalCopies() {
+    if (!ApiConfig.useApi) return;
+    for (final m in ModulePlug.live) {
+      if (_p.getBool('crm_server_$m') ?? false) continue;
+      final old = _p.getString('crm_$m');
+      if (old != null) _p.setString('crm_backup_$m', old);
+      data[m] = [];
+      _p.setString('crm_$m', '[]');
+      _p.setBool('crm_server_$m', true);
+    }
+  }
+
+  /// Signing out removes what was downloaded, so the next account cannot see it.
+  void clearServerData() {
+    if (!ApiConfig.useApi) return;
+    for (final m in ModulePlug.live) {
+      data[m] = [];
+    }
+    serverStats = {};
+    logs = [];
+    maintenance = false;
+    denied.clear();
+    pulledAt.clear();
+    _save();
+  }
+
+  Future<void> pullDashboard() async {
+    if (!ApiConfig.useApi || client == null) return;
+    try {
+      final r = await client!.get('/web/admin');
+      final s = r is Map && r['data'] is Map ? (r['data'] as Map)['stats'] : null;
+      if (s is! Map) return;
+      serverStats = Map<String, dynamic>.from(s);
+      final t = num.tryParse('${s['monthly_target']}');
+      if (t != null && t > 0) monthlyTarget = t.toDouble();
+      notifyListeners();
+    } on ApiException catch (e) {
+      if (e.status == 403) serverStats = {};
+    }
+  }
+
+  double? _stat(String k) => num.tryParse('${serverStats[k]}')?.toDouble();
 
   /// Download a module from the server and replace the local copy. Keeps the saved copy if it fails.
   Future<void> pull(String m, {bool quiet = true}) async {
@@ -260,10 +315,18 @@ class CrmStore extends ChangeNotifier {
     notifyListeners();
     try {
       data[m] = await ModuleCodec.fetchAll(client!, cfg, api);
+      denied.remove(m);
       pulledAt[m] = DateTime.now();
       _save();
     } on ApiException catch (e) {
-      if (!quiet && !e.unauthorized) onError?.call(e.message);
+      if (e.status == 403) {
+        data[m] = [];
+        denied[m] = e.message;
+        pulledAt[m] = DateTime.now();
+        _save();
+      } else if (!quiet && !e.unauthorized) {
+        onError?.call(e.message);
+      }
     } catch (_) {
       // an unexpected response shape must never break the screen: keep what we have
     } finally {
@@ -274,9 +337,40 @@ class CrmStore extends ChangeNotifier {
 
   /// Refresh every module that is switched on. Called after each app refresh.
   Future<void> pullAllLive() async {
-    for (final m in ModulePlug.live) {
-      await pull(m);
+    for (final m in ModulePlug.live.where(ModulePlug.background.contains)) {
+      final at = pulledAt[m];
+      if (at == null || DateTime.now().difference(at).inMinutes >= 3) await pull(m);
     }
+    await pullDashboard();
+    await pullSystem();
+  }
+
+  /// System log and the maintenance switch, when this account may see them.
+  Future<void> pullSystem() async {
+    if (!ApiConfig.useApi || client == null) return;
+    try {
+      final r = await client!.get('/web/admin/global-settings');
+      final d = r is Map ? r['data'] : null;
+      if (d is Map && d['is_maintenance'] is bool) maintenance = d['is_maintenance'] as bool;
+    } on ApiException {/* owner only */}
+    try {
+      final r = await client!.get('/web/admin/logs');
+      final d = r is Map && r['data'] is Map ? (r['data'] as Map)['logs'] : null;
+      final rows = d is Map && d['data'] is List ? d['data'] as List : null;
+      if (rows != null) {
+        logs = [
+          for (final l in rows)
+            if (l is Map)
+              <String, dynamic>{
+                'at': '${l['created_at']}',
+                'user': l['user'] is Map ? '${l['user']['name']}' : 'System',
+                'action': '${l['action_type'] ?? ''}',
+                'desc': '${l['description'] ?? ''}',
+              },
+        ];
+      }
+    } on ApiException {/* not allowed to read the log */}
+    notifyListeners();
   }
 
   Future<void> _remoteAdd(String m, Rec rec) async {
@@ -318,6 +412,10 @@ class CrmStore extends ChangeNotifier {
   }
 
   void add(String m, Rec rec, {String user = 'Admin'}) {
+    if (readOnly(m)) {
+      onError?.call(_viewOnly);
+      return;
+    }
     rec['id'] = _id();
     rec['createdAt'] = DateTime.now().toIso8601String();
     rec['created_by'] ??= user;
@@ -328,12 +426,21 @@ class CrmStore extends ChangeNotifier {
   }
 
   void update(String m, Rec rec, {String user = 'Admin'}) {
+    if (readOnly(m)) {
+      onError?.call(_viewOnly);
+      pull(m); // put back what the server has
+      return;
+    }
     log(user, 'Updated', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
     _save();
     if (isLive(m)) _remoteWrite(m, rec);
   }
 
   void remove(String m, Rec rec, {String user = 'Admin'}) {
+    if (readOnly(m)) {
+      onError?.call(_viewOnly);
+      return;
+    }
     list(m).remove(rec);
     bin.insert(0, {'module': m, 'deletedAt': DateTime.now().toIso8601String(), 'rec': rec});
     log(user, 'Deleted', '$m: ${rec['name'] ?? rec['title'] ?? rec['subject'] ?? ''}');
@@ -342,6 +449,10 @@ class CrmStore extends ChangeNotifier {
   }
 
   void restore(Rec entry) {
+    if (readOnly('${entry['module']}')) {
+      onError?.call(_viewOnly);
+      return;
+    }
     bin.remove(entry);
     list(entry['module']).insert(0, Map<String, dynamic>.from(entry['rec']));
     log('Admin', 'Restored', '${entry['module']}');
@@ -351,6 +462,10 @@ class CrmStore extends ChangeNotifier {
   int get pendingAppeals => list('break_appeals').where((r) => r['status'] == 'Pending').length;
 
   void setMaintenance(bool v) {
+    if (ApiConfig.useApi && client != null) {
+      onError?.call(_viewOnly);
+      return;
+    }
     maintenance = v;
     _p.setBool('crm_maintenance', v);
     notifyListeners();
@@ -366,9 +481,9 @@ class CrmStore extends ChangeNotifier {
   bool _counts(Rec d) => d['status'] == 'WON' && d['client_status'] != 'Charge Back' && d['client_status'] != 'Deactivated';
 
   List<Rec> get deals => list('deals');
-  double get revenue => deals.where(_counts).fold(0.0, (a, d) => a + _n(d['value']));
-  int get dealsClosed => deals.where(_counts).length;
-  double get avgDeal => dealsClosed == 0 ? 0 : revenue / dealsClosed;
+  double get revenue => _stat('total_revenue') ?? deals.where(_counts).fold(0.0, (a, d) => a + _n(d['value']));
+  int get dealsClosed => _stat('deals_closed')?.round() ?? deals.where(_counts).length;
+  double get avgDeal => _stat('avg_deal_size') ?? (dealsClosed == 0 ? 0 : revenue / dealsClosed);
 
   DateTime _date(Rec r) => DateTime.tryParse('${r['createdAt']}') ?? DateTime.now();
 
@@ -378,6 +493,8 @@ class CrmStore extends ChangeNotifier {
 
   /// Conversion = deals closed / lead transfers (from team records).
   double get conversion {
+    final server = _stat('conversion_rate');
+    if (server != null) return server.clamp(0, 100).toDouble();
     final t = list('team').fold<num>(0, (a, m) => a + _n(m['transfers']));
     return t == 0 ? 0 : (dealsClosed / t * 100).clamp(0, 100).toDouble();
   }
