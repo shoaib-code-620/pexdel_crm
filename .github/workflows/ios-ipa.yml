@@ -1,9 +1,14 @@
 name: Build iOS IPA (unsigned)
 
 on:
-  workflow_dispatch:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: Also build the demo IPA (sample data, no server)
+        type: boolean
+        default: false
 
 jobs:
   ipa:
@@ -13,13 +18,8 @@ jobs:
       fail-fast: false
       max-parallel: 1   # macOS runners are scarce: build one at a time so neither waits for a free machine
       matrix:
-        include:
-          # LIVE: real CRM server and real logins (what ships)
-          - name: live
-            define: ''
-          # DEMO: sample data and demo accounts, for showing the app without the server
-          - name: demo
-            define: '--dart-define=USE_API=false'
+        # A push builds only LIVE (real CRM server, what ships). Tick "demo" on a manual run to add the demo build.
+        include: ${{ fromJSON(inputs.demo && '[{"name":"live","define":""},{"name":"demo","define":"--dart-define=USE_API=false"}]' || '[{"name":"live","define":""}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
