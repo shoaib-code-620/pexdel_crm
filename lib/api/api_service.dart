@@ -26,7 +26,7 @@ class ApiService {
     final r = _d(await c.post(Endpoints.login, {
       'login': login,
       'password': password,
-      'device_name': 'SIS CRM app',
+      'device_name': 'SIS app',
       'platform': Platform.isIOS ? 'ios' : 'android',
     }));
     final token = (r is Map ? (r['token'] ?? r['access_token']) : null)?.toString();

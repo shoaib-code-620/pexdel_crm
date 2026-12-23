@@ -72,7 +72,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   Future<void> _unlock() async {
     if (_asking) return;
     _asking = true;
-    final ok = await askUnlock('Unlock SIS CRM');
+    final ok = await askUnlock('Unlock SIS');
     _asking = false;
     if (ok && mounted) setState(() => locked = false);
   }
@@ -86,7 +86,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.lock_outline_rounded, size: 52, color: ink),
           const SizedBox(height: 14),
-          const Text('SIS CRM is locked', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink, decoration: TextDecoration.none)),
+          const Text('SIS is locked', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink, decoration: TextDecoration.none)),
           const SizedBox(height: 18),
           FilledButton(onPressed: _unlock, child: const Text('Unlock')),
           TextButton(onPressed: () => widget.store.logout(), child: const Text('Sign out instead', style: TextStyle(color: ink))),

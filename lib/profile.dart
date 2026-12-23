@@ -148,7 +148,7 @@ class ProfileScreen extends StatelessWidget {
             value: s.remindersOn, activeThumbColor: brand,
             onChanged: (v) async {
               final ok = await s.setReminders(v);
-              if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Allow notifications for SIS CRM in phone settings')));
+              if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Allow notifications for SIS in phone settings')));
             },
           ),
           SwitchListTile(

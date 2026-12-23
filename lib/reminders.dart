@@ -47,7 +47,7 @@ class Reminders {
     await _p.zonedSchedule(
       id: _clockInId,
       title: 'Shift starts soon',
-      body: 'Open SIS CRM and clock in.',
+      body: 'Open SIS and clock in.',
       scheduledDate: at,
       notificationDetails: _details,
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
