@@ -53,7 +53,7 @@ Map _targets(Map d) => {
             {..._map(k), 'name': '${_map(_map(row)['user'])['name']}: ${_map(k)['metric']}'},
       ],
       'people': [
-        for (final row in _list(d['rows'])) {'name': _map(_map(row)['user'])['name'], 'progress': '${_map(row)['progress']}%', 'job_description': _map(row)['jd'] == 0 ? 'Missing' : 'Written'},
+        for (final row in _list(d['rows'])) {'name': _map(_map(row)['user'])['name'], 'progress': _map(row)['progress'] == null ? 'No targets' : '${_map(row)['progress']}%', 'job_description': _map(row)['jd'] == null ? 'Missing' : 'Written'},
       ],
     };
 

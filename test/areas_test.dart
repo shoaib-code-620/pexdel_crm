@@ -10,7 +10,7 @@ void main() {
     expect(bin['leads'], hasLength(1));
     final tree = areas['hierarchy']!.prepare!({'columns': [{'team': {'name': 'Tech'}, 'lead': {'name': 'A'}, 'children': [{'user': {'name': 'B'}}]}]});
     expect(tree['Tech'], [{'name': 'A', 'role': null}, {'name': 'B', 'role': null, 'works_under': 'A'}]);
-    final t = areas['targets']!.prepare!({'rows': [{'user': {'name': 'A'}, 'jd': 0, 'progress': 5, 'kpis': [{'id': 3, 'metric': 'Days'}]}]});
+    final t = areas['targets']!.prepare!({'rows': [{'user': {'name': 'A'}, 'jd': null, 'progress': 5, 'kpis': [{'id': 3, 'metric': 'Days'}]}]});
     expect(t['kpis'].single['name'], 'A: Days');
   });
 
