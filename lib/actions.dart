@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'api/api_client.dart';
 import 'crm_store.dart';
-import 'modules.dart';
 import 'theme.dart';
 
 class RecordAction {
@@ -119,6 +118,14 @@ List<RecordAction> recordActions(String module, Map<String, dynamic> r, CrmStore
           if (amount == null || !c.mounted) return;
           await post(c, '/web/admin/transferred-leads/$id/stage', {'stage': 'won', 'value': amount});
         }),
+        RecordAction('Move stage', (c) async {
+          final stage = await pickOne(c, 'Stage', const {'contacted': 'Contacted', 'appointment': 'Appointment', 'proposal': 'Proposal', 'no_show': 'No show', 'lost': 'Lost'});
+          if (stage == null || !c.mounted) return;
+          final note = await askText(c, 'Note', hint: 'Optional');
+          if (note == null || !c.mounted) return;
+          await post(c, '/web/admin/transferred-leads/$id/stage', {'stage': stage, if (note.isNotEmpty) 'note': note});
+        }),
+        RecordAction('Back to pool', (c) => post(c, '/web/admin/transferred-leads/$id/release', {})),
         RecordAction('Record outcome', (c) async {
           final body = await _decision(c, const {'reschedule': 'Reschedule', 'not_interested': 'Not interested', 'waste': 'Waste'});
           if (body != null && c.mounted) await post(c, '/web/admin/transferred-leads/$id/back', body);
@@ -127,7 +134,10 @@ List<RecordAction> recordActions(String module, Map<String, dynamic> r, CrmStore
     case 'deals':
       return [
         RecordAction('Client status', (c) async {
-          final v = await pickOne(c, 'Client status', {for (final s in clientStatuses) s: s});
+          final v = await pickOne(c, 'Client status', const {
+            'active': 'Active', 'on-hold': 'On hold', 'charge-back': 'Charge back', 'case-studies': 'Case studies', 'deactivated': 'Deactivated',
+            'win-back': 'Win back', 'dispatched': 'Dispatched', 'pending': 'Pending', 'sales-on-hold': 'Sales on hold',
+          });
           if (v != null && c.mounted) await post(c, '/web/admin/support/deals/$id/status', {'client_status': v}, put: true);
         }),
       ];
