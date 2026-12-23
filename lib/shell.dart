@@ -25,6 +25,7 @@ import 'store.dart';
 import 'tasks_screen.dart';
 import 'areas.dart';
 import 'data_screen.dart';
+import 'huddle_screen.dart';
 import 'meetings_screen.dart';
 import 'theme.dart';
 import 'website_extras.dart';
@@ -83,6 +84,7 @@ final navItems = <NavItem>[
   NavItem('search', 'Search', Icons.search, 'MAIN', (u) => true),
   NavItem('notes', 'Notepad', Icons.sticky_note_2_outlined, 'MAIN', (u) => true),
   NavItem('documents', 'My Documents', Icons.description_outlined, 'MAIN', (u) => !u.isOwner),
+  NavItem('huddle', 'Quick Huddle', Icons.screen_share_outlined, 'MAIN', (u) => u.can('huddle')),
   NavItem('meetings', 'Meetings', Icons.groups_outlined, 'MAIN', (u) => true),
   NavItem('hierarchy', 'Hierarchy', Icons.account_tree_outlined, 'HR', (u) => _p(u, 'hr_employees')),
   NavItem('letters', 'Letters', Icons.mail_outline, 'HR', (u) => _p(u, 'hr_employees')),
@@ -227,6 +229,7 @@ class _AdminShellState extends State<AdminShell> {
       ServerPage server(String title, String path, Sections Function(dynamic) read, {String? note}) =>
           ServerPage(client, title, path, read, note: note, key: ValueKey(p));
       switch (p) {
+        case 'huddle': return HuddleScreen(client, key: ValueKey(p));
         case 'meetings': return MeetingsScreen(client, key: ValueKey(p));
         case 'tasks': return TasksScreen(client, key: ValueKey(p));
         case 'feedback': return FeedbackScreen(client, key: ValueKey(p));
