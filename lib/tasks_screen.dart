@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'actions.dart';
 import 'api/api_client.dart';
 import 'theme.dart';
+import 'web_forms.dart';
 
 const taskColumns = {'todo': 'To do', 'doing': 'In progress', 'review': 'In review', 'done': 'Done'};
 const taskPriorities = {'low': 'Low', 'normal': 'Normal', 'high': 'High', 'urgent': 'Urgent'};
@@ -320,6 +321,30 @@ class _TaskState extends State<TaskScreen> {
                     const SizedBox(height: 8),
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       for (final a in taskMoves(status, task['blocked_at'] != null).entries) FilledButton(onPressed: () => _act(a.key), child: Text(a.value)),
+                      if (status == 'doing') ...[
+                        OutlinedButton(onPressed: () => _act('timer_on'), child: const Text('Start timer')),
+                        OutlinedButton(onPressed: () => _act('timer_off'), child: const Text('Stop timer')),
+                      ],
+                      OutlinedButton(
+                        onPressed: () async {
+                          final to = await pickOne(context, 'Move to', taskColumns);
+                          if (to != null && mounted) _do(() => widget.client.post('$base/move', {'status': to}));
+                        },
+                        child: const Text('Move'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () async {
+                          if (await webForm(context, widget.client, 'Add a link or file', '$base/links', const [Field('label', 'Name'), Field('url', 'Link (https://…)'), Field('file', 'File', kind: Kind.file)])) _load();
+                        },
+                        child: const Text('Attach'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () async {
+                          if (!await confirm(context, 'Delete this task on the website?', yes: 'Delete') || !context.mounted) return;
+                          if (await send(context, () => widget.client.delete(base)) && context.mounted) Navigator.pop(context);
+                        },
+                        child: const Text('Delete'),
+                      ),
                     ]),
                     const SectionTitle('Checklist'),
                     for (final c in checks)

@@ -428,6 +428,15 @@ class _ModuleScreenState extends State<ModuleScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: topBar(context, widget.title ?? cfg.title, actions: [
+        if (moduleTools(cfg.id, widget.crm).isNotEmpty)
+          PopupMenuButton<RecordAction>(
+            icon: const Icon(Icons.more_vert),
+            onSelected: (a) async {
+              await a.run(context);
+              if (mounted) setState(() {});
+            },
+            itemBuilder: (_) => [for (final a in moduleTools(cfg.id, widget.crm)) PopupMenuItem(value: a, child: Text(a.label))],
+          ),
         if (_canBoard)
           IconButton(tooltip: board ? 'List view' : 'Board view: drag cards between statuses', icon: Icon(board ? Icons.view_agenda_outlined : Icons.view_kanban_outlined), onPressed: () => setState(() => board = !board)),
         IconButton(

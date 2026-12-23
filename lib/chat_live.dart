@@ -2,8 +2,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'actions.dart';
 import 'api/api_client.dart';
 import 'theme.dart';
+import 'web_forms.dart';
 
 Map _m(dynamic v) => v is Map ? v : const {};
 List _l(dynamic v) => v is List ? v : v is Map && v['data'] is List ? v['data'] as List : const [];
@@ -149,10 +151,19 @@ class _LiveChatState extends State<LiveChatScreen> {
         ),
       );
 
+  Future<void> _newGroup() async {
+    if (await webForm(context, widget.client, 'New group', '/web/chat/conversation/create', const [
+      Field('name', 'Group name', required: true),
+      Field('user_ids', 'Members', kind: Kind.many, lookup: 'users', required: true),
+    ], fixed: const {'type': 'group'})) {
+      _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: topBar(context, 'Team Chat'),
+        appBar: topBar(context, 'Team Chat', actions: [IconButton(tooltip: 'New group', icon: const Icon(Icons.group_add_outlined), onPressed: _newGroup)]),
         floatingActionButton: loaded ? Padding(padding: const EdgeInsets.only(bottom: 90), child: FloatingActionButton.extended(onPressed: _pickPerson, icon: const Icon(Icons.edit_outlined), label: const Text('New message'))) : null,
         body: RefreshIndicator(
           color: brand,
@@ -233,6 +244,40 @@ class _ConversationState extends State<ConversationScreen> {
     }
   }
 
+  Future<void> _attach() async {
+    final picked = await pickUpload();
+    if (picked == null || !mounted) return;
+    if (!await confirm(context, 'Send "${picked.name}" to ${widget.name}?', yes: 'Send')) return;
+    setState(() => sending = true);
+    try {
+      await widget.client.upload('/web/chat/${widget.id}', const {}, {'attachment': picked});
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) say(context, 'Not sent: ${e.message}');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> _message(ChatMessage m) async {
+    final pick = await pickOne(context, 'Message', {
+      for (final e in const ['👍', '❤️', '😂', '😮', '😢', '🎉']) e: e,
+      if (m.mine) 'edit': 'Edit',
+      if (m.mine) 'delete': 'Delete',
+    });
+    if (pick == null || !mounted) return;
+    final base = '/web/chat/message/${m.id}';
+    if (pick == 'delete') {
+      if (await confirm(context, 'Delete this message?', yes: 'Delete') && mounted) await send(context, () => widget.client.delete(base));
+    } else if (pick == 'edit') {
+      final text = await askText(context, 'New text', required: true);
+      if (text != null && mounted) await send(context, () => widget.client.put(base, {'body': text}));
+    } else {
+      await send(context, () => widget.client.post('$base/react', {'emoji': pick}));
+    }
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = messages;
@@ -254,7 +299,9 @@ class _ConversationState extends State<ConversationScreen> {
                             itemCount: l.length,
                             itemBuilder: (_, i) {
                               final m = l[l.length - 1 - i];
-                              return Align(
+                              return GestureDetector(
+                                onLongPress: () => _message(m),
+                                child: Align(
                                 alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
                                 child: Container(
                                   constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .78),
@@ -267,13 +314,14 @@ class _ConversationState extends State<ConversationScreen> {
                                     Text(m.time, style: const TextStyle(fontSize: 10.5, color: Colors.black45)),
                                   ]),
                                 ),
-                              );
+                              ));
                             },
                           ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
             child: Row(children: [
+              IconButton(tooltip: 'Attach a file', onPressed: sending ? null : _attach, icon: const Icon(Icons.attach_file)),
               Expanded(child: TextField(controller: input, minLines: 1, maxLines: 4, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Message'))),
               const SizedBox(width: 8),
               IconButton.filled(onPressed: sending ? null : _send, icon: const Icon(Icons.send_rounded)),

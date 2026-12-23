@@ -23,6 +23,8 @@ import 'server_pages.dart';
 import 'server_settings.dart';
 import 'store.dart';
 import 'tasks_screen.dart';
+import 'areas.dart';
+import 'data_screen.dart';
 import 'theme.dart';
 import 'website_extras.dart';
 
@@ -76,6 +78,18 @@ final navItems = <NavItem>[
   NavItem('hr_settings', 'HR Settings', Icons.tune, 'HR', (u) => _p(u, 'hr_settings')),
   NavItem('tasks', 'Tasks', Icons.task_alt, 'MAIN', (u) => true),
   NavItem('feedback', 'Feedback', Icons.forum_outlined, 'SYSTEM', (u) => true),
+  NavItem('breaks', 'Calling Breaks', Icons.free_breakfast_outlined, 'MAIN', (u) => u.isAdmin || u.role == 'floor_manager' || u.role == 'closer' || _p(u, 'hr_leaves')),
+  NavItem('search', 'Search', Icons.search, 'MAIN', (u) => true),
+  NavItem('notes', 'Notepad', Icons.sticky_note_2_outlined, 'MAIN', (u) => true),
+  NavItem('documents', 'My Documents', Icons.description_outlined, 'MAIN', (u) => !u.isOwner),
+  NavItem('meetings', 'Meetings', Icons.groups_outlined, 'MAIN', (u) => true),
+  NavItem('hierarchy', 'Hierarchy', Icons.account_tree_outlined, 'HR', (u) => _p(u, 'hr_employees')),
+  NavItem('letters', 'Letters', Icons.mail_outline, 'HR', (u) => _p(u, 'hr_employees')),
+  NavItem('bonuses', 'Bonuses', Icons.card_giftcard, 'HR', (u) => _p(u, 'hr_performance')),
+  NavItem('incentives', 'Incentives & Shifts', Icons.emoji_events_outlined, 'HR', (u) => _p(u, 'hr_settings')),
+  NavItem('accounts', 'Accounts', Icons.person_add_alt, 'SYSTEM', (u) => _p(u, 'users')),
+  NavItem('companies', 'Companies', Icons.apartment, 'SYSTEM', (u) => u.isOwner),
+  NavItem('downloads', 'Downloads', Icons.download_outlined, 'SYSTEM', (u) => u.isAdmin || _p(u, 'hr_reports')),
   NavItem('floor', 'Floor Tools', Icons.bolt_outlined, 'SYSTEM', (u) => u.isAdmin || u.role == 'floor_manager' || _p(u, 'hr_leaves')),
   NavItem('users', 'User Management', Icons.manage_accounts_outlined, 'SYSTEM', (u) => _p(u, 'users')),
   NavItem('moments', 'Floor Decorum', Icons.self_improvement_outlined, 'SYSTEM', (u) => _p(u, 'moments')),
@@ -206,6 +220,9 @@ class _AdminShellState extends State<AdminShell> {
     // connected to the server: show the website's own figures instead of what is on the phone
     final client = s.client;
     if (s.remote && client != null) {
+      // pages with their own actions, built from the developer's documented fields
+      final area = areas[const {'hr_employees': 'employees', 'hr_performance': 'targets', 'team': 'performers'}[p] ?? p];
+      if (area != null) return DataScreen(client, area, key: ValueKey(p));
       ServerPage server(String title, String path, Sections Function(dynamic) read, {String? note}) =>
           ServerPage(client, title, path, read, note: note, key: ValueKey(p));
       switch (p) {
@@ -216,11 +233,9 @@ class _AdminShellState extends State<AdminShell> {
         case 'settings': return ServerSystemSettings(s, widget.crm, key: ValueKey(p));
         case 'chat': return LiveChatScreen(client, key: ValueKey(p));
         case 'wallet': return server('My Wallet', '/web/admin/wallet', walletPage);
-        case 'recycle': return server('Recycle Bin', '/web/admin/recycle-bin', recyclePage, note: 'Restore or purge on the website.');
         case 'hr_dashboard': return server('HR Dashboard', '/web/admin/hr/dashboard', hrDashboardPage);
         case 'hr_work': return server('Team Work Record', '/web/admin/hr/work-record', workRecordPage);
         case 'hr_reports': return server('Attendance Reports', '/web/admin/hr/reports', reportsPage);
-        case 'hr_employees': return server('Employee Records', '/web/admin/hr/employees', employeesPage);
         case 'hr_appeals': return server('Break Appeals', '/web/admin/attendance/pending-appeals', appealsPage, note: 'Approve or decline on the website.');
       }
     }
