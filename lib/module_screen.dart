@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'actions.dart';
 import 'api/module_plug.dart';
 import 'crm_store.dart';
 import 'modules.dart';
@@ -125,6 +126,7 @@ class _ModuleScreenState extends State<ModuleScreen> {
               Expanded(child: FilledButton.icon(onPressed: () { Navigator.pop(ctx); openForm(r); }, icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit'))),
             ],
           ]),
+          if (!widget.readOnly && recordActions(cfg.id, r, widget.crm).isNotEmpty) ActionButtons(recordActions(cfg.id, r, widget.crm), context),
           if (canDecide && '${r[cfg.statusKey] ?? ''}'.toLowerCase() == 'pending') ...[
             const SizedBox(height: 10),
             Row(children: [

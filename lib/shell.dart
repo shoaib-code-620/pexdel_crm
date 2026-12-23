@@ -10,6 +10,7 @@ import 'crm_store.dart';
 import 'dashboard.dart';
 import 'employee.dart';
 import 'extras.dart';
+import 'floor_screens.dart';
 import 'games.dart';
 import 'hr.dart';
 import 'models.dart';
@@ -21,6 +22,7 @@ import 'screens.dart';
 import 'server_pages.dart';
 import 'server_settings.dart';
 import 'store.dart';
+import 'tasks_screen.dart';
 import 'theme.dart';
 import 'website_extras.dart';
 
@@ -72,6 +74,9 @@ final navItems = <NavItem>[
   NavItem('hr_reports', 'Attendance Reports', Icons.grid_on_outlined, 'HR', (u) => _p(u, 'hr_reports')),
   NavItem('hr_performance', 'JDs & KPIs', Icons.track_changes, 'HR', (u) => _p(u, 'hr_performance')),
   NavItem('hr_settings', 'HR Settings', Icons.tune, 'HR', (u) => _p(u, 'hr_settings')),
+  NavItem('tasks', 'Tasks', Icons.task_alt, 'MAIN', (u) => true),
+  NavItem('feedback', 'Feedback', Icons.forum_outlined, 'SYSTEM', (u) => true),
+  NavItem('floor', 'Floor Tools', Icons.bolt_outlined, 'SYSTEM', (u) => u.isAdmin || u.role == 'floor_manager' || _p(u, 'hr_leaves')),
   NavItem('users', 'User Management', Icons.manage_accounts_outlined, 'SYSTEM', (u) => _p(u, 'users')),
   NavItem('moments', 'Floor Decorum', Icons.self_improvement_outlined, 'SYSTEM', (u) => _p(u, 'moments')),
   NavItem('headlines', 'News Headlines', Icons.newspaper_outlined, 'SYSTEM', (u) => _p(u, 'scoreboard_settings')),
@@ -204,6 +209,9 @@ class _AdminShellState extends State<AdminShell> {
       ServerPage server(String title, String path, Sections Function(dynamic) read, {String? note}) =>
           ServerPage(client, title, path, read, note: note, key: ValueKey(p));
       switch (p) {
+        case 'tasks': return TasksScreen(client, key: ValueKey(p));
+        case 'feedback': return FeedbackScreen(client, key: ValueKey(p));
+        case 'floor': return FloorToolsScreen(s, widget.crm, key: ValueKey(p));
         case 'hr_settings': return ServerHrSettings(s, widget.crm, key: ValueKey(p));
         case 'settings': return ServerSystemSettings(s, widget.crm, key: ValueKey(p));
         case 'chat': return LiveChatScreen(client, key: ValueKey(p));
