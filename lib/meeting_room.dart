@@ -214,6 +214,7 @@ class _RoomState extends State<MeetingRoom> {
     joined = false;
     conn = null;
     later.clear();
+    if (cam != null) myCam.srcObject = null;
     for (final id in List.of(peers.keys)) {
       await _drop(id);
     }
@@ -226,7 +227,6 @@ class _RoomState extends State<MeetingRoom> {
     mic = null;
     cam = null;
     try {
-      myCam.srcObject = null;
       await WakelockPlus.disable();
     } catch (_) {}
     if (!quiet && mounted) setState(() {});
