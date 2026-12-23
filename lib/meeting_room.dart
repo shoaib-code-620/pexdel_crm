@@ -14,6 +14,9 @@ Map _m(dynamic v) => v is Map ? v : const {};
 List _l(dynamic v) => v is List ? v : const [];
 int _i(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
 
+const _room = Color(0xFF131314), _tileColour = Color(0xFF2D2E30), _button = Color(0xFF3C4043);
+const _off = Color(0xFFF9DEDC), _offIcon = Color(0xFF8C1D18), _speaking = Color(0xFF8AB4F8);
+
 const _voice = {'echoCancellation': true, 'noiseSuppression': true, 'autoGainControl': true};
 const _face = {'width': 640, 'height': 480, 'facingMode': 'user'};
 const _stun = [
@@ -56,7 +59,9 @@ class _RoomState extends State<MeetingRoom> {
   final myCam = RTCVideoRenderer();
   String? conn, error, note;
   bool joined = false, muted = false, busy = false, joining = false, question = false;
-  int lastEntry = 0, lastSignal = 0;
+  int lastEntry = 0, lastSignal = 0, seen = 0;
+  bool front = true, loud = true;
+  String? panel; // 'chat' or 'people' when one is open
   DateTime polled = DateTime(2000);
   final input = TextEditingController();
   Timer? timer;
@@ -418,122 +423,276 @@ class _RoomState extends State<MeetingRoom> {
     }
   }
 
-  Widget _tile(String name, RTCVideoRenderer? video, {bool off = false, bool mine = false, bool talking = false}) => Container(
-        width: 108,
-        height: 130,
-        margin: const EdgeInsets.all(4),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(16), border: Border.all(color: talking ? brand : hair, width: talking ? 3 : 1)),
-        child: Stack(alignment: Alignment.center, children: [
-          if (video?.srcObject != null) Positioned.fill(child: RTCVideoView(video!, mirror: mine, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)) else Avatar(name, size: 46),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(color: Colors.black54, padding: const EdgeInsets.all(3), child: Text('${off ? '🔇 ' : ''}$name', maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11))),
+  Future<void> _flip() async {
+    final track = cam?.getVideoTracks().firstOrNull;
+    if (track == null) return;
+    await Helper.switchCamera(track);
+    setState(() => front = !front);
+  }
+
+  Future<void> _speaker() async {
+    setState(() => loud = !loud);
+    await Helper.setSpeakerphoneOn(loud);
+  }
+
+  bool _on(dynamic v) => v == true || v == 1;
+
+  /// One person: their video, or their initials on a dark tile.
+  Widget _tile(Map p, {bool small = false}) {
+    final mine = _i(p['id']) == _i(me['id']);
+    final name = mine ? 'You' : '${p['name'] ?? ''}';
+    final video = mine ? (cam != null ? myCam : null) : peers[_i(p['id'])]?.cam;
+    final off = mine ? muted : _on(p['muted']);
+    final connecting = !mine && joined && peers[_i(p['id'])]?.pc.connectionState != RTCPeerConnectionState.RTCPeerConnectionStateConnected;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+          color: _tileColour, borderRadius: BorderRadius.circular(small ? 14 : 18), border: Border.all(color: _on(p['speaking']) && !off ? _speaking : Colors.white12, width: _on(p['speaking']) && !off ? 3 : 1)),
+      child: Stack(fit: StackFit.expand, children: [
+        if (video?.srcObject != null)
+          RTCVideoView(video!, mirror: mine && front, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+        else
+          Center(child: Avatar(mine ? '${p['name'] ?? 'You'}' : name, size: small ? 40 : 84)),
+        Positioned(
+          left: 8,
+          right: 8,
+          bottom: 6,
+          child: Row(children: [
+            if (off) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.mic_off, color: Colors.white, size: 15)),
+            Flexible(child: Text(connecting ? '$name · connecting…' : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: small ? 11 : 13, fontWeight: FontWeight.w600, shadows: const [Shadow(blurRadius: 4)]))),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  /// The others fill the screen and you sit in the corner, as in Meet.
+  Widget _stage(List<Map> inCall) {
+    final mine = inCall.where((p) => _i(p['id']) == _i(me['id'])).firstOrNull;
+    final others = inCall.where((p) => _i(p['id']) != _i(me['id'])).toList();
+    final presenting = others.where((p) => _on(p['sharing']) && peers[_i(p['id'])]?.screen.srcObject != null).firstOrNull;
+
+    if (presenting != null) {
+      return Column(children: [
+        Padding(padding: const EdgeInsets.all(4), child: Text('${presenting['name']} is presenting', style: const TextStyle(color: Colors.white70))),
+        Expanded(child: InteractiveViewer(maxScale: 5, child: RTCVideoView(peers[_i(presenting['id'])]!.screen))),
+        SizedBox(
+          height: 110,
+          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.all(6), children: [
+            for (final p in inCall) Padding(padding: const EdgeInsets.only(right: 6), child: SizedBox(width: 96, child: _tile(p, small: true))),
+          ]),
+        ),
+      ]);
+    }
+    if (others.isEmpty) {
+      return Padding(padding: const EdgeInsets.all(8), child: mine == null ? const SizedBox.shrink() : _tile(mine));
+    }
+
+    final columns = others.length <= 2 ? 1 : 2;
+    final rows = (others.length / columns).ceil();
+    return Stack(children: [
+      Padding(
+        padding: const EdgeInsets.all(5),
+        child: Column(children: [
+          for (var r = 0; r < rows; r++)
+            Expanded(
+              child: Row(children: [
+                for (var c = r * columns; c < (r + 1) * columns && c < others.length; c++) Expanded(child: Padding(padding: const EdgeInsets.all(3), child: _tile(others[c]))),
+              ]),
+            ),
+        ]),
+      ),
+      if (mine != null) Positioned(right: 16, bottom: 16, width: 100, height: 140, child: _tile(mine, small: true)),
+    ]);
+  }
+
+  Widget _round(IconData icon, String tip, VoidCallback? tap, {Color? fill, Color colour = Colors.white, double width = 52, int badge = 0}) => Badge(
+        isLabelVisible: badge > 0,
+        label: Text('$badge'),
+        child: Tooltip(
+          message: tip,
+          child: Material(
+            color: fill ?? _button,
+            borderRadius: BorderRadius.circular(28),
+            child: InkWell(borderRadius: BorderRadius.circular(28), onTap: tap, child: SizedBox(width: width, height: 52, child: Icon(icon, color: colour, semanticLabel: tip))),
+          ),
+        ),
+      );
+
+  Widget _controls(bool runs, bool live) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 14),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+          _round(cam == null ? Icons.videocam_off : Icons.videocam, cam == null ? 'Turn on camera' : 'Turn off camera', _camera, fill: cam == null ? _off : null, colour: cam == null ? _offIcon : Colors.white),
+          _round(muted ? Icons.mic_off : Icons.mic, muted ? 'Turn on microphone' : 'Turn off microphone', _mute, fill: muted ? _off : null, colour: muted ? _offIcon : Colors.white),
+          _round(Icons.chat_bubble_outline, 'Chat', () => _open('chat'), badge: entries.length - seen),
+          _round(Icons.people_outline, 'People', () => _open('people')),
+          if (runs && live)
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (v) async {
+                if (v == 'invite') {
+                  await webForm(context, widget.client, 'Invite people', '$base/invite', const [Field('people', 'People', kind: Kind.many, lookup: 'users', required: true)]);
+                  _poll();
+                } else if (await confirm(context, 'End the meeting for everybody?', yes: 'End') && mounted) {
+                  _act('end');
+                }
+              },
+              itemBuilder: (_) => const [PopupMenuItem(value: 'invite', child: Text('Invite people')), PopupMenuItem(value: 'end', child: Text('End the meeting'))],
+              child: Container(width: 44, height: 52, decoration: BoxDecoration(color: _button, borderRadius: BorderRadius.circular(28)), child: const Icon(Icons.more_vert, color: Colors.white)),
+            ),
+          _round(Icons.call_end, 'Leave', _leave, fill: const Color(0xFFEA4335), width: 64),
+        ]),
+      );
+
+  void _open(String name) => setState(() {
+        panel = name;
+        if (name == 'chat') seen = entries.length;
+      });
+
+  Widget _chat(bool live) => Column(children: [
+        Expanded(
+          child: entries.isEmpty
+              ? const Center(child: Text('No messages yet.'))
+              : ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: entries.length,
+                  itemBuilder: (_, i) {
+                    final e = entries[entries.length - 1 - i];
+                    final kind = '${e['kind']}', who = '${_m(e['who'])['name'] ?? 'Somebody'}';
+                    if (kind == 'system') return Center(child: Padding(padding: const EdgeInsets.all(4), child: Text('${e['body']}', style: const TextStyle(color: Colors.black45, fontSize: 12))));
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('$who  ·  ${e['at'] ?? ''}${kind == 'chat' ? '' : '  ·  $kind'}', style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
+                      subtitle: Text('${e['body']}', style: const TextStyle(fontSize: 15, color: ink)),
+                      trailing: kind == 'question' ? TextButton(onPressed: () => _write(parent: _i(e['id'])), child: const Text('Answer')) : null,
+                    );
+                  },
+                ),
+        ),
+        if (live)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: Row(children: [
+              FilterChip(label: const Text('Question'), selected: question, onSelected: (v) => setState(() => question = v)),
+              const SizedBox(width: 6),
+              Expanded(child: TextField(controller: input, minLines: 1, maxLines: 3, decoration: const InputDecoration(hintText: 'Send a message'))),
+              IconButton.filled(onPressed: _write, icon: const Icon(Icons.send_rounded)),
+            ]),
+          ),
+      ]);
+
+  Widget _peopleList() => ListView(children: [
+        for (final p in people)
+          ListTile(
+            leading: Avatar('${p['name'] ?? ''}', size: 38),
+            title: Text('${p['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(const {'joined': 'In the call', 'invited': 'Invited', 'requested': 'Asking to join', 'declined': 'Declined', 'left': 'Left'}['${p['state']}'] ?? '${p['state']}'),
+            trailing: p['state'] == 'joined' ? Icon((_i(p['id']) == _i(me['id']) ? muted : _on(p['muted'])) ? Icons.mic_off : Icons.mic, size: 20) : null,
+          ),
+      ]);
+
+  Widget _panel(bool live) => Positioned.fill(
+        child: Column(children: [
+          Expanded(flex: 1, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => panel = null), child: const ColoredBox(color: Colors.black45))),
+          Expanded(
+            flex: 3,
+            child: Material(
+              color: paper,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              clipBehavior: Clip.antiAlias,
+              child: Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 8, 4),
+                  child: Row(children: [
+                    Expanded(child: Text(panel == 'chat' ? 'In-call messages' : 'People', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+                    IconButton(tooltip: 'Close', onPressed: () => setState(() => panel = null), icon: const Icon(Icons.close)),
+                  ]),
+                ),
+                Expanded(child: panel == 'chat' ? _chat(live) : _peopleList()),
+              ]),
+            ),
           ),
         ]),
+      );
+
+  /// Before joining: who is in, and the two switches.
+  Widget _lobby(List<Map> inCall, bool live, bool mayJoin, bool runs) => Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(children: [
+            Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 14),
+            Text(
+                !live
+                    ? const {'queued': 'Waiting for a room', 'reserved': 'A room is being held', 'ended': 'This meeting has ended', 'lapsed': 'Missed', 'cancelled': 'Cancelled'}[status] ?? status
+                    : inCall.isEmpty
+                        ? 'No one else is here yet'
+                        : '${inCall.map((p) => p['name']).join(', ')} ${inCall.length == 1 ? 'is' : 'are'} in the call',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70)),
+            const SizedBox(height: 28),
+            if (live) _round(muted ? Icons.mic_off : Icons.mic, muted ? 'Turn on microphone' : 'Turn off microphone', _mute, fill: muted ? _off : null, colour: muted ? _offIcon : Colors.white),
+            const SizedBox(height: 28),
+            if (mayJoin) FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(200, 52), backgroundColor: brand), onPressed: joining ? null : _join, child: Text(joining ? 'Joining…' : 'Join now')),
+            if (live && !mayJoin && !runs) FilledButton(onPressed: () => _act('ask'), child: const Text('Ask to join')),
+            if (status == 'reserved' && runs) FilledButton(onPressed: () => _act('claim'), child: const Text('Start now')),
+          ]),
+        ),
       );
 
   @override
   Widget build(BuildContext context) {
     final live = status == 'live';
-    final runs = me['runs'] == true || me['runs'] == 1;
+    final runs = _on(me['runs']);
     final mayJoin = live && (const ['invited', 'joined', 'left'].contains(me['state']) || runs);
     final inCall = people.where((p) => p['state'] == 'joined').toList();
-    final presenting = inCall.where((p) => (p['sharing'] == true || p['sharing'] == 1) && peers[_i(p['id'])]?.screen.srcObject != null).firstOrNull;
     final asking = runs && live ? people.where((p) => p['state'] == 'requested').toList() : const <Map>[];
+    if (panel == 'chat') seen = entries.length;
 
-    return Scaffold(
-      backgroundColor: paper,
-      appBar: AppBar(backgroundColor: paper, title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)), actions: [
-        if (runs && live)
-          PopupMenuButton<String>(
-            onSelected: (v) async {
-              if (v == 'invite') {
-                await webForm(context, widget.client, 'Invite people', '$base/invite', const [Field('people', 'People', kind: Kind.many, lookup: 'users', required: true)]);
-                _poll();
-              } else if (await confirm(context, 'End the meeting for everybody?', yes: 'End') && mounted) {
-                _act('end');
-              }
-            },
-            itemBuilder: (_) => const [PopupMenuItem(value: 'invite', child: Text('Invite people')), PopupMenuItem(value: 'end', child: Text('End the meeting'))],
-          ),
-      ]),
-      body: SafeArea(
-        child: error != null
-            ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(error!)))
-            : Column(children: [
-                if (status.isEmpty) const LinearProgressIndicator(color: brand),
-                if (status.isNotEmpty && !live) Padding(padding: const EdgeInsets.all(8), child: Text(const {'queued': 'Waiting for a room', 'reserved': 'A room is being held', 'ended': 'This meeting has ended', 'lapsed': 'Missed', 'cancelled': 'Cancelled'}[status] ?? status)),
-                if (note != null) Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: Text(note!, style: const TextStyle(color: Colors.red))),
-                for (final p in asking)
-                  ListTile(
-                    title: Text('${p['name']} is asking to join'),
-                    trailing: Wrap(children: [
-                      TextButton(onPressed: () => _act('let_in', user: _i(p['id'])), child: const Text('Let in')),
-                      TextButton(onPressed: () => _act('turn_away', user: _i(p['id'])), child: const Text('Decline')),
-                    ]),
-                  ),
-                if (presenting != null)
-                  Expanded(
-                    flex: 2,
-                    child: Column(children: [
-                      Text('${presenting['name']} is presenting'),
-                      Expanded(child: ColoredBox(color: Colors.black, child: InteractiveViewer(child: RTCVideoView(peers[_i(presenting['id'])]!.screen)))),
-                    ]),
-                  ),
-                SizedBox(
-                  height: 140,
-                  child: inCall.isEmpty
-                      ? const Center(child: Text('Nobody is in the call yet.'))
-                      : ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8), children: [
-                          for (final p in inCall)
-                            _i(p['id']) == _i(me['id'])
-                                ? _tile('You', joined ? myCam : null, off: muted, mine: true)
-                                : _tile('${p['name']}', peers[_i(p['id'])]?.cam, off: p['muted'] == true || p['muted'] == 1, talking: p['speaking'] == true),
-                        ]),
-                ),
-                Wrap(spacing: 10, alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  if (mayJoin && !joined) FilledButton.icon(onPressed: joining ? null : _join, icon: const Icon(Icons.call), label: Text(joining ? 'Joining…' : 'Join the call')),
-                  if (live && me['state'] == 'declined' || live && me['state'] == null && !runs) OutlinedButton(onPressed: () => _act('ask'), child: const Text('Ask to join')),
-                  if (status == 'reserved' && runs) FilledButton(onPressed: () => _act('claim'), child: const Text('Start now')),
-                  if (live) IconButton.filledTonal(tooltip: muted ? 'Turn on microphone' : 'Turn off microphone', onPressed: _mute, icon: Icon(muted ? Icons.mic_off : Icons.mic)),
-                  if (joined) IconButton.filledTonal(tooltip: cam == null ? 'Turn on camera' : 'Turn off camera', onPressed: _camera, icon: Icon(cam == null ? Icons.videocam_off : Icons.videocam)),
-                  if (joined) IconButton.filled(tooltip: 'Leave', style: IconButton.styleFrom(backgroundColor: Colors.red), onPressed: _leave, icon: const Icon(Icons.call_end, color: Colors.white)),
+    return PopScope(
+      canPop: panel == null && !joined,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped) return;
+        if (panel != null) return setState(() => panel = null);
+        if (await confirm(context, 'Leave the call?', yes: 'Leave') && context.mounted) Navigator.pop(context);
+      },
+      child: Scaffold(
+        backgroundColor: _room,
+        body: SafeArea(
+          child: error != null
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(error!, style: const TextStyle(color: Colors.white))))
+              : Stack(children: [
+                  Column(children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
+                      child: Row(children: [
+                        IconButton(tooltip: 'Back', onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back, color: Colors.white)),
+                        Expanded(child: Text(joined ? title : '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600))),
+                        if (joined && cam != null) IconButton(tooltip: 'Switch camera', onPressed: _flip, icon: const Icon(Icons.cameraswitch_outlined, color: Colors.white)),
+                        if (joined) IconButton(tooltip: loud ? 'Use the earpiece' : 'Use the speaker', onPressed: _speaker, icon: Icon(loud ? Icons.volume_up : Icons.hearing, color: Colors.white)),
+                      ]),
+                    ),
+                    if (status.isEmpty) const LinearProgressIndicator(color: brand),
+                    if (note != null) Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: Text(note!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFF28B82)))),
+                    for (final p in asking)
+                      Card(
+                        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        child: ListTile(
+                          title: Text('${p['name']} wants to join'),
+                          trailing: Wrap(children: [
+                            TextButton(onPressed: () => _act('turn_away', user: _i(p['id'])), child: const Text('Deny')),
+                            TextButton(onPressed: () => _act('let_in', user: _i(p['id'])), child: const Text('Admit')),
+                          ]),
+                        ),
+                      ),
+                    Expanded(child: joined ? _stage(inCall) : status.isEmpty ? const SizedBox.shrink() : _lobby(inCall, live, mayJoin, runs)),
+                    if (joined) _controls(runs, live),
+                  ]),
+                  if (panel != null) _panel(live),
                 ]),
-                const Divider(),
-                Expanded(
-                  flex: 3,
-                  child: ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    itemCount: entries.length,
-                    itemBuilder: (_, i) {
-                      final e = entries[entries.length - 1 - i];
-                      final kind = '${e['kind']}', who = '${_m(e['who'])['name'] ?? 'Somebody'}';
-                      if (kind == 'system') return Center(child: Padding(padding: const EdgeInsets.all(4), child: Text('${e['body']}', style: const TextStyle(color: Colors.black45, fontSize: 12))));
-                      return ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('$who  ·  ${e['at'] ?? ''}${kind == 'chat' ? '' : '  ·  $kind'}', style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
-                        subtitle: Text('${e['body']}', style: const TextStyle(fontSize: 15, color: ink)),
-                        trailing: kind == 'question' ? TextButton(onPressed: () => _write(parent: _i(e['id'])), child: const Text('Answer')) : null,
-                      );
-                    },
-                  ),
-                ),
-                if (live)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                    child: Row(children: [
-                      FilterChip(label: const Text('Question'), selected: question, onSelected: (v) => setState(() => question = v)),
-                      const SizedBox(width: 6),
-                      Expanded(child: TextField(controller: input, minLines: 1, maxLines: 3, decoration: const InputDecoration(hintText: 'Write a message'))),
-                      IconButton.filled(onPressed: _write, icon: const Icon(Icons.send_rounded)),
-                    ]),
-                  ),
-              ]),
+        ),
       ),
     );
   }
