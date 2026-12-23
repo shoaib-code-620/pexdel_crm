@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Used to talk in team meetings.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Used to show your video in team meetings.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlock SIS CRM with Face ID.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

@@ -77,11 +77,11 @@ Future<bool> confirm(BuildContext context, String question, {String yes = 'Yes'}
 
 /// Shows the form and sends it. True when the website accepted it.
 Future<bool> webForm(BuildContext context, ApiClient client, String title, String path, List<Field> fields,
-        {Map record = const {}, Map<String, dynamic> fixed = const {}, bool put = false, Map<String, dynamic> Function(Map<String, dynamic>)? shape}) async =>
+        {Map record = const {}, Map<String, dynamic> fixed = const {}, bool put = false, Map<String, dynamic> Function(Map<String, dynamic>)? shape, void Function(dynamic)? answered}) async =>
     await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _Form(client, title, path, fields, record, fixed, put, shape),
+      builder: (_) => _Form(client, title, path, fields, record, fixed, put, shape, answered),
     ) ??
     false;
 
@@ -93,7 +93,8 @@ class _Form extends StatefulWidget {
   final Map<String, dynamic> fixed;
   final bool put;
   final Map<String, dynamic> Function(Map<String, dynamic>)? shape;
-  const _Form(this.client, this.title, this.path, this.fields, this.record, this.fixed, this.put, this.shape);
+  final void Function(dynamic)? answered;
+  const _Form(this.client, this.title, this.path, this.fields, this.record, this.fixed, this.put, this.shape, this.answered);
   @override
   State<_Form> createState() => _FormState();
 }
@@ -146,6 +147,7 @@ class _FormState extends State<_Form> {
               ? await widget.client.put(widget.path, body)
               : await widget.client.post(widget.path, body);
       if (!mounted) return;
+      widget.answered?.call(r);
       final said = r is Map ? '${r['message'] ?? ''}' : '';
       say(context, said.isEmpty ? 'Saved on the website' : said);
       Navigator.pop(context, true);

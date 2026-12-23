@@ -321,7 +321,4 @@ final Map<String, Area> areas = {
       await saveDownload(c, client, '$_w/hr/reports/download', 'report.$format', body: {'report_type': 'overview', 'format': format, 'month': '${now.year}-${now.month.toString().padLeft(2, '0')}-01'});
     }),
   ], note: 'Each download follows your permissions on the website.'),
-  'meetings': Area('Meetings', '$_w/tasks', query: {'view': 'meetings'}, keys: ['meetings', 'live', 'upcoming', 'past', 'body'], top: [
-    form('Plan a meeting', (_) => '$_w/tasks/meetings', const [Field('title', 'Title', required: true), Field('agenda', 'Agenda', kind: Kind.long), Field('people', 'People', kind: Kind.many, lookup: 'users')]),
-  ], note: 'Joining the live call needs the website.'),
 };

@@ -25,6 +25,7 @@ import 'store.dart';
 import 'tasks_screen.dart';
 import 'areas.dart';
 import 'data_screen.dart';
+import 'meetings_screen.dart';
 import 'theme.dart';
 import 'website_extras.dart';
 
@@ -226,6 +227,7 @@ class _AdminShellState extends State<AdminShell> {
       ServerPage server(String title, String path, Sections Function(dynamic) read, {String? note}) =>
           ServerPage(client, title, path, read, note: note, key: ValueKey(p));
       switch (p) {
+        case 'meetings': return MeetingsScreen(client, key: ValueKey(p));
         case 'tasks': return TasksScreen(client, key: ValueKey(p));
         case 'feedback': return FeedbackScreen(client, key: ValueKey(p));
         case 'floor': return FloorToolsScreen(s, widget.crm, key: ValueKey(p));
