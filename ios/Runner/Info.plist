@@ -4,6 +4,8 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Used to talk in team meetings.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Used to turn a voice note into a task.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Used to show your video in team meetings.</string>
 	<key>NSFaceIDUsageDescription</key>

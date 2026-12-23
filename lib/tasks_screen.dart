@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'actions.dart';
 import 'api/api_client.dart';
 import 'theme.dart';
+import 'voice_task.dart';
 import 'web_forms.dart';
 
 const taskColumns = {'todo': 'To do', 'doing': 'In progress', 'review': 'In review', 'done': 'Done'};
@@ -102,13 +103,33 @@ class _TasksState extends State<TasksScreen> {
     if (made == true) _load();
   }
 
+  Future<void> _speak() async {
+    final said = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (_) => const VoiceNoteSheet());
+    if (said == null || !mounted) return;
+    final draft = draftFrom(said, workers, teams, DateTime.now());
+    final made = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => _NewTask(widget.client, teams, workers, draft: draft));
+    if (made == true) {
+      if (mounted) say(context, 'Task assigned');
+      _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final shown = cards.where((c) => c.status == column).toList();
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: topBar(context, 'Tasks'),
-      floatingActionButton: teams.isEmpty ? null : Padding(padding: const EdgeInsets.only(bottom: 90), child: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('New task'))),
+      floatingActionButton: teams.isEmpty
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(bottom: 90),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                FloatingActionButton.extended(heroTag: 'voice', onPressed: _speak, icon: const Icon(Icons.mic), label: const Text('Voice task')),
+                const SizedBox(height: 10),
+                FloatingActionButton.extended(heroTag: 'new', onPressed: _add, icon: const Icon(Icons.add), label: const Text('New task')),
+              ]),
+            ),
       body: RefreshIndicator(
         color: brand,
         onRefresh: _load,
@@ -155,7 +176,8 @@ class _TasksState extends State<TasksScreen> {
 class _NewTask extends StatefulWidget {
   final ApiClient client;
   final List<Map> teams, workers;
-  const _NewTask(this.client, this.teams, this.workers);
+  final TaskDraft? draft;
+  const _NewTask(this.client, this.teams, this.workers, {this.draft});
   @override
   State<_NewTask> createState() => _NewTaskState();
 }
@@ -168,6 +190,19 @@ class _NewTaskState extends State<_NewTask> {
   DateTime? due;
   String? error;
   bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.draft;
+    if (d == null) return;
+    title.text = d.title;
+    details.text = d.details;
+    team = d.team;
+    person = d.person;
+    priority = d.priority;
+    due = d.due;
+  }
 
   Future<void> _save() async {
     if (title.text.trim().isEmpty || team == null) return setState(() => error = 'A title and a team are needed');
@@ -199,15 +234,15 @@ class _NewTaskState extends State<_NewTask> {
         padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(context).viewInsets.bottom + 20),
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('New task', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text(widget.draft == null ? 'New task' : 'Check and assign', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             const SizedBox(height: 12),
             TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
             const SizedBox(height: 10),
             TextField(controller: details, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Description')),
             const SizedBox(height: 10),
-            DropdownButtonFormField<Map>(isExpanded: true, decoration: const InputDecoration(labelText: 'Owning team'), items: [for (final t in widget.teams) DropdownMenuItem(value: t, child: Text(_s(t['name'])))], onChanged: (v) => team = v),
+            DropdownButtonFormField<Map>(initialValue: team, isExpanded: true, decoration: const InputDecoration(labelText: 'Owning team'), items: [for (final t in widget.teams) DropdownMenuItem(value: t, child: Text(_s(t['name'])))], onChanged: (v) => team = v),
             const SizedBox(height: 10),
-            DropdownButtonFormField<Object>(isExpanded: true, decoration: const InputDecoration(labelText: 'Primary person (optional)'), items: [for (final w in widget.workers) DropdownMenuItem(value: w['id'] as Object, child: Text(_s(w['name'])))], onChanged: (v) => person = v),
+            DropdownButtonFormField<Object>(initialValue: person, isExpanded: true, decoration: const InputDecoration(labelText: 'Primary person (optional)'), items: [for (final w in widget.workers) DropdownMenuItem(value: w['id'] as Object, child: Text(_s(w['name'])))], onChanged: (v) => person = v),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(initialValue: priority, isExpanded: true, decoration: const InputDecoration(labelText: 'Priority'), items: [for (final p in taskPriorities.entries) DropdownMenuItem(value: p.key, child: Text(p.value))], onChanged: (v) => priority = v ?? 'normal'),
             TextButton.icon(
@@ -221,7 +256,7 @@ class _NewTaskState extends State<_NewTask> {
             ),
             if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
             const SizedBox(height: 8),
-            SizedBox(width: double.infinity, child: FilledButton(onPressed: busy ? null : _save, child: Text(busy ? 'Saving…' : 'Add task'))),
+            SizedBox(width: double.infinity, child: FilledButton(onPressed: busy ? null : _save, child: Text(busy ? 'Saving…' : widget.draft == null ? 'Add task' : 'Assign task'))),
           ]),
         ),
       );
