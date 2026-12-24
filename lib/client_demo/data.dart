@@ -55,6 +55,15 @@ class ClientData extends ChangeNotifier {
     ('Google Business profile is done', '12 Dec'),
   ];
 
+  /// Title, when, and whether it is confirmed.
+  final meetings = <(String, String, bool)>[('Design review', 'Mon 28 Dec at 11:00 AM · with Daniyal and Hira', true)];
+
+  void askMeeting(String when) {
+    meetings.add(('Meeting you asked for', when, false));
+    alerts.insert(0, ('Your meeting request was sent', 'Now'));
+    notifyListeners();
+  }
+
   int get progress => (work.expand((w) => w.steps).where((s) => s.$2).length * 100 / work.expand((w) => w.steps).length).round();
 
   void approve(Work w) {
@@ -66,8 +75,8 @@ class ClientData extends ChangeNotifier {
     notifyListeners();
   }
 
-  void askChange(String title, String details, {Work? about}) {
-    changes.insert(0, Change(title, details, 'Now', 'Sent'));
+  void askChange(String title, String details, {Work? about, bool urgent = false}) {
+    changes.insert(0, Change(title, details, urgent ? 'Now · urgent' : 'Now', 'Sent'));
     if (about != null) {
       about.status = 'In progress';
       about.updates.insert(0, ('You · now', 'Asked for a change: $title'));

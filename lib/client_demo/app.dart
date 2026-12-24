@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import 'data.dart';
+import 'more.dart';
+import 'more_data.dart';
 
 class ClientDemoApp extends StatefulWidget {
   const ClientDemoApp({super.key});
@@ -81,7 +83,7 @@ class _ClientHomeState extends State<ClientHome> {
 
   void _openWork(Work w) => Navigator.push(context, MaterialPageRoute(builder: (_) => WorkScreen(d, w)));
 
-  void _page(String title, Widget body) => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))), body: body)));
+  void _page(String title, Widget body) => openPage(context, title, body);
 
   Widget _head(String title, {List<Widget> actions = const []}) => Padding(
         padding: const EdgeInsets.fromLTRB(2, 14, 0, 8),
@@ -135,10 +137,50 @@ class _ClientHomeState extends State<ClientHome> {
           ]),
         ]),
       ),
+      const SizedBox(height: 12),
+      Row(children: [
+        for (final a in [
+          (Icons.edit_outlined, 'Ask a change', () => askForChange(context, d)),
+          (Icons.event_available, 'Book a call', () => _page('Meetings', MeetingsPage(d))),
+          (Icons.upload_file, 'Send a file', () => _page('Files', const FilesPage())),
+          (Icons.help_outline, 'Get help', () => _page('Help', HelpPage(d))),
+        ])
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: a.$3,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(children: [
+                  Container(width: 50, height: 50, decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(16), border: Border.all(color: hair)), child: Icon(a.$1)),
+                  const SizedBox(height: 6),
+                  Text(a.$2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+            ),
+          ),
+      ]),
       if (waiting.isNotEmpty || asked.isNotEmpty) const SectionTitle('Needs you'),
       for (final w in waiting) _workCard(w),
       for (final m in asked)
         Card(color: blush, child: ListTile(leading: const Icon(Icons.upload_file), title: Text('Send us: ${m.asks}', style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${m.who} is asking'), onTap: () => setState(() => tab = 3))),
+      Card(color: butter, child: ListTile(leading: const Icon(Icons.receipt_long_outlined), title: const Text('Invoice due: \$600', style: TextStyle(fontWeight: FontWeight.w700)), subtitle: const Text('30 Dec'), trailing: const Icon(Icons.chevron_right), onTap: () => _page('Payments', const PaymentsPage()))),
+      const SectionTitle('This month'),
+      Tile(
+        color: sage,
+        onTap: () => _page('Results', const ResultsPage()),
+        child: Row(children: [
+          for (final r in results.take(3))
+            Expanded(
+              child: Column(children: [
+                Text('${r.$2}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                Text(r.$1, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5)),
+              ]),
+            ),
+        ]),
+      ),
+      const SectionTitle('Coming up'),
+      for (final n in nextUp) Card(child: ListTile(leading: Text(n.$1, style: const TextStyle(fontWeight: FontWeight.w800)), title: Text(n.$2), subtitle: Text(n.$3))),
       const SectionTitle('Your team'),
       for (final t in d.team) Card(child: ListTile(leading: Avatar(t.$1), title: Text(t.$1, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(t.$2))),
     ]);
@@ -206,6 +248,20 @@ class _ClientHomeState extends State<ClientHome> {
         ),
       ]);
 
+  Widget _more() => _list([
+        _head('More'),
+        for (final m in <(IconData, String, String, Widget)>[
+          (Icons.insights_outlined, 'Results', 'Visitors, calls, bookings and Google places', const ResultsPage()),
+          (Icons.receipt_long_outlined, 'Payments', 'Invoices and what is due', const PaymentsPage()),
+          (Icons.folder_outlined, 'Files', 'Designs, reports and agreements', const FilesPage()),
+          (Icons.videocam_outlined, 'Meetings', 'Join or ask for a call', MeetingsPage(d)),
+          (Icons.autorenew, 'Website and renewals', 'Domain, hosting and backups', const RenewalsPage()),
+          (Icons.help_outline, 'Help', 'Urgent problems and common questions', HelpPage(d)),
+          (Icons.star_outline_rounded, 'Rate our work', 'Tell the owner how we are doing', const RatePage()),
+        ])
+          Card(child: ListTile(leading: Icon(m.$1), title: Text(m.$2, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(m.$3), trailing: const Icon(Icons.chevron_right), onTap: () => _page(m.$2, m.$4))),
+      ]);
+
   Widget _alerts() => ListView(padding: const EdgeInsets.all(16), children: [
         for (final a in d.alerts) Card(child: ListTile(leading: const Icon(Icons.notifications_none_rounded), title: Text(a.$1), subtitle: Text(a.$2))),
       ]);
@@ -234,12 +290,12 @@ class _ClientHomeState extends State<ClientHome> {
         listenable: d,
         builder: (_, __) => Scaffold(
           extendBody: true,
-          body: SafeArea(bottom: false, child: [_home, _work, _changes, _messages][tab]()),
+          body: SafeArea(bottom: false, child: [_home, _work, _changes, _messages, _more][tab]()),
           floatingActionButton: tab == 2 ? Padding(padding: const EdgeInsets.only(bottom: 8), child: FloatingActionButton.extended(onPressed: () => askForChange(context, d), icon: const Icon(Icons.edit_outlined), label: const Text('Ask for a change'))) : null,
           bottomNavigationBar: Dock(
             selected: tab,
             onTap: (v) => setState(() => tab = v),
-            items: const [(Icons.home_outlined, 'Home'), (Icons.task_alt, 'Work'), (Icons.edit_note_rounded, 'Changes'), (Icons.chat_bubble_outline, 'Messages')],
+            items: const [(Icons.home_outlined, 'Home'), (Icons.task_alt, 'Work'), (Icons.edit_note_rounded, 'Changes'), (Icons.chat_bubble_outline, 'Messages'), (Icons.apps_rounded, 'More')],
           ),
         ),
       );

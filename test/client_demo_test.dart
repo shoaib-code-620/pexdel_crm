@@ -27,6 +27,19 @@ void main() {
       await t.pumpAndSettle();
     }
     expect(find.text('Write to your team'), findsOneWidget);
+
+    await t.tap(find.byIcon(Icons.apps_rounded).last);
+    await t.pumpAndSettle();
+    for (final page in ['Results', 'Payments', 'Files', 'Meetings', 'Website and renewals', 'Help', 'Rate our work']) {
+      await t.scrollUntilVisible(find.text(page), 120, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(find.text(page));
+      await t.pumpAndSettle();
+      await t.tap(find.text(page));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull, reason: page);
+      await t.pageBack();
+      await t.pumpAndSettle();
+    }
     expect(t.takeException(), isNull);
   });
 }
