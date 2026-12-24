@@ -18,4 +18,14 @@ void main() {
     expect(answerOf({'ok': true, 'data': {'reply': 'b'}})['reply'], 'b');
     expect(answerOf({'ok': false, 'message': 'no'})['ok'], false);
   });
+
+  test('the online voice of the right country is chosen', () {
+    final voices = [
+      {'name': 'gb', 'locale': 'en-GB', 'quality': 'very high', 'network_required': '1'},
+      {'name': 'local', 'locale': 'en-US', 'quality': 'high', 'network_required': '0'},
+      {'name': 'online', 'locale': 'en_US', 'quality': 'high', 'network_required': '1'},
+    ];
+    expect(bestVoice(voices, 'en-US')?['name'], 'online');
+    expect(bestVoice(voices, 'ur-PK'), isNull);
+  });
 }

@@ -30,6 +30,25 @@ bool saysNo(String s) => _no.hasMatch(s.trim());
 
 bool _urdu(String s) => RegExp('[\u0600-\u06FF]').hasMatch(s);
 
+/// The most natural voice the phone offers for a language. The online ones sound far less robotic.
+Map<String, String>? bestVoice(List voices, String locale) {
+  const quality = {'very high': 4, 'high': 3, 'normal': 2, 'low': 1};
+  final want = locale.toLowerCase(), language = want.split('-').first;
+  Map<String, String>? best;
+  var top = -1;
+  for (final v in voices) {
+    if (v is! Map) continue;
+    final at = '${v['locale']}'.toLowerCase().replaceAll('_', '-');
+    if (at.split('-').first != language) continue;
+    final score = (at == want ? 100 : 0) + ('${v['network_required']}' == '1' ? 10 : 0) + (quality['${v['quality']}'] ?? 0);
+    if (score > top) {
+      top = score;
+      best = {'name': '${v['name']}', 'locale': '${v['locale']}'};
+    }
+  }
+  return best;
+}
+
 class _Item {
   final bool me;
   final String text;
@@ -51,6 +70,7 @@ class _AssistantState extends State<AssistantScreen> {
   final input = TextEditingController();
   final speech = SpeechToText();
   final voice = FlutterTts();
+  List voices = const [];
   _Item? waiting; // the card that has not been answered
   String language = 'ur', heard = '';
   bool busy = false, inCall = false, listening = false, urduVoice = false;
@@ -60,7 +80,15 @@ class _AssistantState extends State<AssistantScreen> {
   void initState() {
     super.initState();
     voice.awaitSpeakCompletion(true).catchError((_) => null);
-    voice.isLanguageAvailable('ur-PK').then((v) => urduVoice = v == true).catchError((_) => false);
+    _voices();
+  }
+
+  Future<void> _voices() async {
+    try {
+      final found = await voice.getVoices;
+      if (found is List) voices = found;
+      urduVoice = bestVoice(voices, 'ur-PK') != null || await voice.isLanguageAvailable('ur-PK') == true;
+    } catch (_) {}
   }
 
   @override
@@ -155,8 +183,12 @@ class _AssistantState extends State<AssistantScreen> {
     if (!inCall || !mounted) return;
     if (text.isNotEmpty) {
       try {
-        await voice.setLanguage(_urdu(text) ? 'ur-PK' : language == 'en' ? 'en-US' : 'en-IN');
-        await voice.speak(text.replaceAll(RegExp(r'[✓*#_`]'), ''));
+        final locale = _urdu(text) ? 'ur-PK' : language == 'en' ? 'en-US' : 'en-IN';
+        await voice.setLanguage(locale);
+        final best = bestVoice(voices, locale);
+        if (best != null) await voice.setVoice(best);
+        // lists read better with a pause than with their symbols spoken
+        await voice.speak(text.replaceAll(RegExp(r'[✓*#_`]|\p{Extended_Pictographic}', unicode: true), '').replaceAll(RegExp(r'\n\s*[-•]?\s*'), '. '));
       } catch (_) {}
     }
     if (inCall && mounted) await _listen();
