@@ -196,8 +196,10 @@ class _AssistantState extends State<AssistantScreen> {
       onResult: (r) {
         heard = r.recognizedWords;
         if (mounted) setState(() => input.text = heard);
+        // the phone has the whole sentence: no need to sit out the silence
+        if (r.finalResult) _heard();
       },
-      listenOptions: SpeechListenOptions(localeId: locale, partialResults: true, listenFor: const Duration(seconds: 40), pauseFor: const Duration(seconds: 3)),
+      listenOptions: SpeechListenOptions(localeId: locale, listenMode: ListenMode.dictation, partialResults: true, listenFor: const Duration(seconds: 60), pauseFor: const Duration(seconds: 8)),
     );
   }
 
@@ -215,11 +217,13 @@ class _AssistantState extends State<AssistantScreen> {
       quiet = 0;
       await _say(text);
     } else if (inCall) {
-      if (++quiet > 3) {
+      if (++quiet > 6) {
         _hangUp();
         _add(_Item(false, 'Call ended: nobody spoke for a while.'));
       } else {
-        await _listen();
+        // the recognizer refuses a restart that comes too quickly
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (inCall) await _listen();
       }
     }
   }
