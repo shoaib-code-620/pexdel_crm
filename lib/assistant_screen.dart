@@ -5,6 +5,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'agent_orb.dart';
 import 'api/api_client.dart';
 import 'theme.dart';
 
@@ -88,7 +89,7 @@ class AssistantScreen extends StatefulWidget {
   State<AssistantScreen> createState() => _AssistantState();
 }
 
-class _AssistantState extends State<AssistantScreen> {
+class _AssistantState extends State<AssistantScreen> with HidesOrb {
   final items = <_Item>[];
   final history = <Map<String, String>>[];
   final input = TextEditingController();
@@ -439,7 +440,7 @@ class _AssistantState extends State<AssistantScreen> {
           ),
           if (busy) const LinearProgressIndicator(color: brand),
           Padding(
-            padding: EdgeInsets.fromLTRB(12, 6, 12, MediaQuery.of(context).viewInsets.bottom > 0 ? 8 : 96),
+            padding: EdgeInsets.fromLTRB(12, 6, 12, MediaQuery.of(context).viewInsets.bottom > 0 || (ModalRoute.of(context)?.canPop ?? false) ? 12 : 96),
             child: Row(children: [
               Expanded(child: TextField(controller: input, minLines: 1, maxLines: 4, onSubmitted: _say, textInputAction: TextInputAction.send, decoration: const InputDecoration(hintText: 'Type or speak'))),
               IconButton(tooltip: 'Speak', onPressed: listening || busy ? null : _listen, icon: Icon(listening ? Icons.graphic_eq : Icons.mic_none)),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'actions.dart';
+import 'agent_orb.dart';
 import 'api/api_client.dart';
 import 'theme.dart';
 import 'web_forms.dart';
@@ -47,7 +48,7 @@ class MeetingRoom extends StatefulWidget {
   State<MeetingRoom> createState() => _RoomState();
 }
 
-class _RoomState extends State<MeetingRoom> {
+class _RoomState extends State<MeetingRoom> with HidesOrb {
   String get base => '/web/admin/tasks/meetings/${widget.id}';
   String title = 'Meeting', status = '';
   Map me = const {};

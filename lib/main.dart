@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'agent_orb.dart';
 import 'crm_store.dart';
 import 'employee.dart';
 import 'lock.dart';
@@ -17,6 +18,7 @@ const _darkFilter = ColorFilter.matrix(<double>[
 ]);
 
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
+final navigatorKey = GlobalKey<NavigatorState>();
 
 /// Refreshes from the backend when the app comes back to the front and once a minute.
 class _SyncWatcher with WidgetsBindingObserver {
@@ -70,6 +72,7 @@ class App extends StatelessWidget {
       title: 'SIS',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: messengerKey,
+      navigatorKey: navigatorKey,
       theme: buildTheme(),
       builder: (context, child) => ListenableBuilder(
         listenable: crm,
@@ -119,7 +122,7 @@ class App extends StatelessWidget {
               ]);
             },
           );
-          final gated = LockGate(store: store, child: withBanner);
+          final gated = LockGate(store: store, child: AgentOrb(store: store, navigator: navigatorKey, child: withBanner));
           return crm.darkMode ? ColorFiltered(colorFilter: _darkFilter, child: gated) : gated;
         },
       ),
