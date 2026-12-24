@@ -46,6 +46,7 @@ dependencies:
   flutter_webrtc: ^1.8.0
   wakelock_plus: ^1.8.2
   speech_to_text: ^7.5.0
+  flutter_tts: ^4.2.5
 
 dev_dependencies:
   flutter_test:

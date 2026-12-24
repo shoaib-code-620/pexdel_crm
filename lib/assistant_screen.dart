@@ -1,0 +1,333 @@
+// The CRM's assistant ("Ask Agent"), as on the website: type or talk in English or Urdu.
+// It only changes something after the card it shows is approved.
+import 'package:flutter/material.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'api/api_client.dart';
+import 'theme.dart';
+
+const _at = '/web/admin/assistant';
+const _chips = {
+  'Aaj kaun kaun aaya hai?': 'Who is in today?',
+  'Overdue tasks kaun se hain?': 'Overdue tasks',
+  'Is mahine kitne leads aur deals hue?': 'Leads and deals this month',
+  'Ek task dena hai': 'Give a task',
+};
+
+Map _m(dynamic v) => v is Map ? v : const {};
+
+/// What the website's answer holds, whether or not the server wrapped it in "data".
+Map answerOf(dynamic r) {
+  final top = _m(r), data = _m(top['data']);
+  return {...top, ...data};
+}
+
+final _yes = RegExp(r'^(haan|han|haa|ha|ji|jee|ji haan|yes|yeah|yep|ok|okay|theek|thik|theek hai|thik hai|kar do|kardo|kr do|krdo|approve|done|bilkul|ہاں|ہا|جی|جی ہاں|ٹھیک|ٹھیک ہے|کر دو|کردو|بالکل|اوکے|یس)[\s.!،,]*(hai|ہے|kar do|کر دو)?[\s.!]*$', caseSensitive: false);
+final _no = RegExp(r'^(nahi|nahin|nai|na|no|nope|cancel|mat|mat karo|rehne do|rehnay do|نہیں|نہ|نا|مت|رہنے دو|کینسل)[\s.!،,]*$', caseSensitive: false);
+bool saysYes(String s) => _yes.hasMatch(s.trim());
+bool saysNo(String s) => _no.hasMatch(s.trim());
+
+bool _urdu(String s) => RegExp('[\u0600-\u06FF]').hasMatch(s);
+
+class _Item {
+  final bool me;
+  final String text;
+  final Map? card;
+  String? outcome; // of a card: approved, cancelled or replaced
+  _Item(this.me, this.text, {this.card});
+}
+
+class AssistantScreen extends StatefulWidget {
+  final ApiClient client;
+  const AssistantScreen(this.client, {super.key});
+  @override
+  State<AssistantScreen> createState() => _AssistantState();
+}
+
+class _AssistantState extends State<AssistantScreen> {
+  final items = <_Item>[];
+  final history = <Map<String, String>>[];
+  final input = TextEditingController();
+  final speech = SpeechToText();
+  final voice = FlutterTts();
+  _Item? waiting; // the card that has not been answered
+  String language = 'ur', heard = '';
+  bool busy = false, inCall = false, listening = false, urduVoice = false;
+  int quiet = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    voice.awaitSpeakCompletion(true).catchError((_) => null);
+    voice.isLanguageAvailable('ur-PK').then((v) => urduVoice = v == true).catchError((_) => false);
+  }
+
+  @override
+  void dispose() {
+    inCall = false;
+    speech.cancel();
+    voice.stop();
+    WakelockPlus.disable().catchError((_) {});
+    input.dispose();
+    super.dispose();
+  }
+
+  String get _script => language == 'en' ? 'english' : urduVoice ? 'urdu' : 'roman';
+
+  void _add(_Item item) {
+    if (mounted) setState(() => items.add(item));
+  }
+
+  Future<void> _say(String text) async {
+    text = text.trim();
+    if (text.isEmpty || busy) return;
+    input.clear();
+    if (waiting != null && saysYes(text)) {
+      _add(_Item(true, text));
+      return _approve();
+    }
+    if (waiting != null && saysNo(text)) {
+      _add(_Item(true, text));
+      return _cancel();
+    }
+    _add(_Item(true, text));
+    final before = history.length > 30 ? history.sublist(history.length - 30) : List.of(history);
+    history.add({'role': 'user', 'text': text});
+    setState(() => busy = true);
+    var reply = '';
+    try {
+      final d = answerOf(await widget.client.post('$_at/talk', {'message': text, 'history': before, 'script': _script}));
+      reply = '${d['reply'] ?? ''}';
+      if (reply.isNotEmpty) {
+        _add(_Item(false, reply));
+        history.add({'role': 'model', 'text': reply});
+      }
+      if (d['card'] is Map) {
+        waiting?.outcome = 'Replaced';
+        final card = _Item(false, '', card: d['card'] as Map);
+        waiting = card;
+        _add(card);
+      }
+    } on ApiException catch (e) {
+      reply = e.status == 404 ? 'The assistant is not open to the app on the server yet.' : e.message;
+      _add(_Item(false, reply));
+      if (e.status == 404 || e.status == 403) inCall = false;
+    }
+    if (mounted) setState(() => busy = false);
+    await _speak(reply);
+  }
+
+  Future<void> _approve() async {
+    final card = waiting;
+    if (card == null || busy) return;
+    waiting = null;
+    setState(() => busy = true);
+    String message;
+    var done = false;
+    try {
+      final d = answerOf(await widget.client.post('$_at/approve', {'id': card.card!['id']}));
+      done = d['ok'] != false;
+      message = '${d['message'] ?? (done ? 'Done.' : 'That did not go through.')}';
+    } on ApiException catch (e) {
+      message = e.message;
+    }
+    card.outcome = done ? 'Approved' : 'Did not go through';
+    history.add({'role': 'model', 'text': '${done ? 'Done: ' : 'It did not go through: '}$message'});
+    _add(_Item(false, '${done ? '✓ ' : ''}$message'));
+    if (mounted) setState(() => busy = false);
+    await _speak(done ? {'urdu': 'ہو گیا۔', 'english': 'Done.', 'roman': 'Ho gaya.'}[_script]! : message);
+  }
+
+  Future<void> _cancel() async {
+    final card = waiting;
+    if (card == null || busy) return;
+    waiting = null;
+    setState(() => card.outcome = 'Cancelled');
+    widget.client.post('$_at/cancel', {}).catchError((_) => null);
+    history.add({'role': 'model', 'text': 'Cancelled; nothing was done.'});
+    _add(_Item(false, 'Cancelled. Nothing was done.'));
+    await _speak({'urdu': 'ٹھیک ہے، کچھ نہیں کیا۔', 'english': 'Cancelled.', 'roman': 'Theek hai, cancel kar diya.'}[_script]!);
+  }
+
+  /// In a call the answer is read out, then the phone listens again.
+  Future<void> _speak(String text) async {
+    if (!inCall || !mounted) return;
+    if (text.isNotEmpty) {
+      try {
+        await voice.setLanguage(_urdu(text) ? 'ur-PK' : language == 'en' ? 'en-US' : 'en-IN');
+        await voice.speak(text.replaceAll(RegExp(r'[✓*#_`]'), ''));
+      } catch (_) {}
+    }
+    if (inCall && mounted) await _listen();
+  }
+
+  Future<bool> _ears() async {
+    final ready = await speech.initialize();
+    if (!ready) return false;
+    // the phone keeps the first listeners it was given, so set them each time
+    speech.statusListener = (s) {
+      if (s == 'done') _heard();
+    };
+    speech.errorListener = (e) {
+      if (e.permanent) _heard();
+    };
+    return true;
+  }
+
+  Future<void> _listen() async {
+    if (busy || listening || !mounted) return;
+    if (!await _ears()) {
+      inCall = false;
+      _add(_Item(false, 'Voice is not available. Allow the microphone, or type.'));
+      return;
+    }
+    String? locale;
+    for (final l in await speech.locales()) {
+      if (l.localeId.toLowerCase().startsWith(language)) {
+        locale = l.localeId;
+        if (l.localeId.contains('PK') || l.localeId.contains('US')) break;
+      }
+    }
+    if (!mounted) return;
+    heard = '';
+    setState(() => listening = true);
+    await speech.listen(
+      onResult: (r) {
+        heard = r.recognizedWords;
+        if (mounted) setState(() => input.text = heard);
+      },
+      listenOptions: SpeechListenOptions(localeId: locale, partialResults: true, listenFor: const Duration(seconds: 40), pauseFor: const Duration(seconds: 3)),
+    );
+  }
+
+  /// The person has stopped talking: send what was said.
+  Future<void> _heard() async {
+    if (!listening || !mounted) return;
+    setState(() => listening = false);
+    // the last words can arrive a moment after the phone says it is done
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!mounted) return;
+    final text = heard.trim();
+    heard = '';
+    input.clear();
+    if (text.isNotEmpty) {
+      quiet = 0;
+      await _say(text);
+    } else if (inCall) {
+      if (++quiet > 3) {
+        _hangUp();
+        _add(_Item(false, 'Call ended: nobody spoke for a while.'));
+      } else {
+        await _listen();
+      }
+    }
+  }
+
+  Future<void> _call() async {
+    if (inCall) return _hangUp();
+    setState(() { inCall = true; quiet = 0; });
+    WakelockPlus.enable().catchError((_) {});
+    await voice.stop();
+    await _listen();
+  }
+
+  void _hangUp() {
+    setState(() => inCall = listening = false);
+    speech.cancel();
+    voice.stop();
+    WakelockPlus.disable().catchError((_) {});
+  }
+
+  void _new() {
+    _hangUp();
+    if (waiting != null) widget.client.post('$_at/cancel', {}).catchError((_) => null);
+    setState(() { items.clear(); history.clear(); waiting = null; });
+  }
+
+  Widget _card(_Item item) {
+    final card = item.card!;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${card['kind'] ?? ''}'.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.black54, letterSpacing: 1)),
+          Text('${card['title'] ?? ''}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          for (final line in _m(card['lines']).entries) Padding(padding: const EdgeInsets.only(top: 3), child: Text('${line.key}: ${line.value}')),
+          const SizedBox(height: 10),
+          if (item.outcome != null)
+            Text(item.outcome!, style: const TextStyle(fontWeight: FontWeight.w800))
+          else
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              TextButton(onPressed: busy ? null : _cancel, child: const Text('Cancel')),
+              const SizedBox(width: 8),
+              FilledButton(onPressed: busy ? null : _approve, child: const Text('Approve')),
+            ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _bubble(_Item item) => item.card != null
+      ? _card(item)
+      : Align(
+          alignment: item.me ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 300),
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(color: item.me ? brand : card, borderRadius: BorderRadius.circular(18), border: item.me ? null : Border.all(color: hair)),
+            child: SelectableText(item.text, textDirection: _urdu(item.text) ? TextDirection.rtl : TextDirection.ltr, style: TextStyle(color: item.me ? Colors.white : ink, fontSize: 15)),
+          ),
+        );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: topBar(context, 'Ask Agent'),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: [
+              SegmentedButton<String>(
+                segments: const [ButtonSegment(value: 'ur', label: Text('اردو')), ButtonSegment(value: 'en', label: Text('English'))],
+                selected: {language},
+                onSelectionChanged: (v) => setState(() => language = v.first),
+              ),
+              const Spacer(),
+              IconButton(tooltip: 'New chat', onPressed: items.isEmpty ? null : _new, icon: const Icon(Icons.add_comment_outlined)),
+              IconButton.filled(tooltip: inCall ? 'End the call' : 'Start a voice call', style: IconButton.styleFrom(backgroundColor: inCall ? Colors.red : brand), onPressed: _call, icon: Icon(inCall ? Icons.call_end : Icons.call, color: Colors.white)),
+            ]),
+          ),
+          if (inCall || listening) Padding(padding: const EdgeInsets.only(top: 6), child: Text(listening ? 'Listening…' : busy ? 'Thinking…' : 'Speaking…', style: const TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(
+            child: items.isEmpty
+                ? ListView(padding: const EdgeInsets.all(24), children: [
+                    const Icon(Icons.smart_toy_outlined, size: 56, color: brand),
+                    const SizedBox(height: 12),
+                    const Text('What should I do?', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    const Text('I can tell you what is going on in the CRM, give tasks, post announcements and add leads. Nothing is changed until you approve it.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
+                    const SizedBox(height: 16),
+                    Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [for (final c in _chips.entries) ActionChip(label: Text(c.value), onPressed: () => _say(c.key))]),
+                  ])
+                : ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    itemCount: items.length,
+                    itemBuilder: (_, i) => _bubble(items[items.length - 1 - i]),
+                  ),
+          ),
+          if (busy) const LinearProgressIndicator(color: brand),
+          Padding(
+            padding: EdgeInsets.fromLTRB(12, 6, 12, MediaQuery.of(context).viewInsets.bottom > 0 ? 8 : 96),
+            child: Row(children: [
+              Expanded(child: TextField(controller: input, minLines: 1, maxLines: 4, onSubmitted: _say, textInputAction: TextInputAction.send, decoration: const InputDecoration(hintText: 'Type or speak'))),
+              IconButton(tooltip: 'Speak', onPressed: listening || busy ? null : _listen, icon: Icon(listening ? Icons.graphic_eq : Icons.mic_none)),
+              IconButton.filled(tooltip: 'Send', onPressed: busy ? null : () => _say(input.text), icon: const Icon(Icons.send_rounded)),
+            ]),
+          ),
+        ]),
+      );
+}

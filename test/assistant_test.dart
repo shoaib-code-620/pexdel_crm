@@ -1,0 +1,21 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sis_attendance/assistant_screen.dart';
+
+void main() {
+  test('a yes or a no answers the waiting card, a sentence does not', () {
+    for (final s in ['haan', 'Yes.', 'theek hai', 'kar do', 'جی ہاں']) {
+      expect(saysYes(s), isTrue, reason: s);
+    }
+    for (final s in ['nahi', 'no', 'rehne do', 'نہیں']) {
+      expect(saysNo(s), isTrue, reason: s);
+    }
+    expect(saysYes('haan lekin kal ki date lagao'), isFalse);
+    expect(saysNo('no change the name first'), isFalse);
+  });
+
+  test('the answer is read with or without the server wrapping', () {
+    expect(answerOf({'reply': 'a'})['reply'], 'a');
+    expect(answerOf({'ok': true, 'data': {'reply': 'b'}})['reply'], 'b');
+    expect(answerOf({'ok': false, 'message': 'no'})['ok'], false);
+  });
+}

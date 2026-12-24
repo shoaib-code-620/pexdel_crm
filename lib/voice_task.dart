@@ -108,21 +108,21 @@ class _VoiceState extends State<VoiceNoteSheet> {
   }
 
   Future<void> _start() async {
-    final ready = await speech.initialize(
-      onStatus: (s) {
-        if (!mounted) return;
-        // the phone stops at every pause: carry on until the person says stop
-        if (s == 'done' && wanted) {
-          _listen();
-        } else {
-          setState(() => listening = speech.isListening);
-        }
-      },
-      onError: (e) {
-        if (!mounted || (wanted && (e.errorMsg == 'error_no_match' || e.errorMsg == 'error_speech_timeout'))) return;
-        setState(() { wanted = false; listening = false; error = 'Could not hear you (${e.errorMsg}). You can type instead.'; });
-      },
-    );
+    final ready = await speech.initialize();
+    // the phone keeps the first listeners it was given, so set them each time
+    speech.statusListener = (s) {
+      if (!mounted) return;
+      // the phone stops at every pause: carry on until the person says stop
+      if (s == 'done' && wanted) {
+        _listen();
+      } else {
+        setState(() => listening = speech.isListening);
+      }
+    };
+    speech.errorListener = (e) {
+      if (!mounted || (wanted && (e.errorMsg == 'error_no_match' || e.errorMsg == 'error_speech_timeout'))) return;
+      setState(() { wanted = false; listening = false; error = 'Could not hear you (${e.errorMsg}). You can type instead.'; });
+    };
     if (!mounted) return;
     if (!ready) return setState(() => error = 'Voice typing is not available. Allow the microphone, or type instead.');
     setState(() { wanted = true; error = null; });
