@@ -51,6 +51,7 @@ class _HuddleState extends State<HuddleScreen> {
   final video = RTCVideoRenderer();
   final early = <RTCIceCandidate>[];
   bool described = false, ready = false;
+  Offset? touched; // where the last tap was sent from
 
   Future<Map> _get(String path, [Map<String, String>? query]) async {
     final r = _m(await widget.client.get(path, query: query));
@@ -222,8 +223,28 @@ class _HuddleState extends State<HuddleScreen> {
   }
 
   /// Their CRM only listens to this when they have handed over the mouse.
-  void _tell(Map<String, dynamic> action) {
-    if (canControl && channel?.state == RTCDataChannelState.RTCDataChannelOpen) channel!.send(RTCDataChannelMessage(jsonEncode(action)));
+  bool _tell(Map<String, dynamic> action) {
+    final why = !canControl
+        ? 'Watching only: they have not let you click.'
+        : channel?.state != RTCDataChannelState.RTCDataChannelOpen
+            ? 'The control link to their computer is not open. Leave and ask again.'
+            : null;
+    if (why != null) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      say(context, why);
+      return false;
+    }
+    channel!.send(RTCDataChannelMessage(jsonEncode(action)));
+    return true;
+  }
+
+  void _tap(Offset spot, Offset at) {
+    // the website sends where the pointer is before it clicks
+    if (!_tell({'t': 'cursor', 'x': at.dx, 'y': at.dy}) || !_tell({'t': 'click', 'x': at.dx, 'y': at.dy})) return;
+    setState(() => touched = spot);
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) setState(() => touched = null);
+    });
   }
 
   Future<void> _type() async {
@@ -260,11 +281,16 @@ class _HuddleState extends State<HuddleScreen> {
                     maxScale: 6,
                     child: LayoutBuilder(
                       builder: (_, box) => GestureDetector(
+                        behavior: HitTestBehavior.opaque,
                         onTapUp: (t) {
                           final at = onTheirScreen(t.localPosition, box.biggest, video.videoWidth.toDouble(), video.videoHeight.toDouble());
-                          if (at != null) _tell({'t': 'click', 'x': at.dx, 'y': at.dy});
+                          if (at != null) _tap(t.localPosition, at);
                         },
-                        child: RTCVideoView(video),
+                        child: Stack(children: [
+                          Positioned.fill(child: RTCVideoView(video)),
+                          if (touched != null)
+                            Positioned(left: touched!.dx - 11, top: touched!.dy - 11, child: const IgnorePointer(child: Icon(Icons.radio_button_checked, size: 22, color: brand))),
+                        ]),
                       ),
                     ),
                   ),
