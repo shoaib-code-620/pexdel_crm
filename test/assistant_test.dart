@@ -38,4 +38,9 @@ void main() {
     ], 'en');
     expect(list.map((v) => v.label), ['India · online 1', 'India · online 2', 'America · on the phone 1']);
   });
+
+  test('English is asked for in the message', () {
+    expect(asSent('hello', 'en'), 'hello\n(Reply in English only.)');
+    expect(asSent('hello', 'ur'), 'hello');
+  });
 }

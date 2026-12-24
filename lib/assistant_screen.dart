@@ -70,6 +70,9 @@ List<({Map<String, String> voice, String label})> voicesFor(List voices, String 
   ];
 }
 
+/// The server replies in Roman Urdu whatever "script" says, so English is asked for in the message itself.
+String asSent(String text, String language) => language == 'en' ? '$text\n(Reply in English only.)' : text;
+
 class _Item {
   final bool me;
   final String text;
@@ -110,6 +113,8 @@ class _AssistantState extends State<AssistantScreen> {
       final found = await voice.getVoices;
       if (found is List) voices = found;
       final saved = await SharedPreferences.getInstance();
+      final last = saved.getString('assistant.language');
+      if (last != null && mounted) setState(() => language = last);
       for (final group in const ['en', 'ur']) {
         final name = saved.getString('assistant.voice.$group'), locale = saved.getString('assistant.locale.$group');
         if (name != null && locale != null) chosen[group] = {'name': name, 'locale': locale};
@@ -200,7 +205,7 @@ class _AssistantState extends State<AssistantScreen> {
     setState(() => busy = true);
     var reply = '';
     try {
-      final d = answerOf(await widget.client.post('$_at/talk', {'message': text, 'history': before, 'script': _script}));
+      final d = answerOf(await widget.client.post('$_at/talk', {'message': asSent(text, language), 'history': before, 'script': _script}));
       reply = '${d['reply'] ?? ''}';
       if (reply.isNotEmpty) {
         _add(_Item(false, reply));
@@ -402,7 +407,10 @@ class _AssistantState extends State<AssistantScreen> {
               SegmentedButton<String>(
                 segments: const [ButtonSegment(value: 'ur', label: Text('اردو')), ButtonSegment(value: 'en', label: Text('English'))],
                 selected: {language},
-                onSelectionChanged: (v) => setState(() => language = v.first),
+                onSelectionChanged: (v) {
+                  setState(() => language = v.first);
+                  SharedPreferences.getInstance().then((p) => p.setString('assistant.language', language));
+                },
               ),
               const Spacer(),
               IconButton(tooltip: 'Choose a voice', onPressed: _pickVoice, icon: const Icon(Icons.record_voice_over_outlined)),
@@ -420,7 +428,7 @@ class _AssistantState extends State<AssistantScreen> {
                     const SizedBox(height: 8),
                     const Text('I can tell you what is going on in the CRM, give tasks, post announcements and add leads. Nothing is changed until you approve it.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
                     const SizedBox(height: 16),
-                    Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [for (final c in _chips.entries) ActionChip(label: Text(c.value), onPressed: () => _say(c.key))]),
+                    Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [for (final c in _chips.entries) ActionChip(label: Text(c.value), onPressed: () => _say(language == 'en' ? c.value : c.key))]),
                   ])
                 : ListView.builder(
                     reverse: true,
