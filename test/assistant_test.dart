@@ -28,4 +28,14 @@ void main() {
     expect(bestVoice(voices, 'en-US')?['name'], 'online');
     expect(bestVoice(voices, 'ur-PK'), isNull);
   });
+
+  test('voices are listed for a language, online ones first, each with its own name', () {
+    final list = voicesFor([
+      {'name': 'b', 'locale': 'en-US', 'network_required': '0'},
+      {'name': 'a', 'locale': 'en-IN', 'network_required': '1'},
+      {'name': 'c', 'locale': 'en-IN', 'network_required': '1'},
+      {'name': 'u', 'locale': 'ur-PK', 'network_required': '1'},
+    ], 'en');
+    expect(list.map((v) => v.label), ['India · online 1', 'India · online 2', 'America · on the phone 1']);
+  });
 }

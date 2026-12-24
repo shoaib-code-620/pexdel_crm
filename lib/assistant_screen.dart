@@ -2,6 +2,7 @@
 // It only changes something after the card it shows is approved.
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'api/api_client.dart';
@@ -49,6 +50,26 @@ Map<String, String>? bestVoice(List voices, String locale) {
   return best;
 }
 
+/// The phone's voices for one language ("ur" or "en"), the online ones first, for a person to choose from.
+List<({Map<String, String> voice, String label})> voicesFor(List voices, String language) {
+  const places = {'IN': 'India', 'PK': 'Pakistan', 'US': 'America', 'GB': 'Britain', 'AU': 'Australia', 'NG': 'Nigeria'};
+  final found = [for (final v in voices) if (v is Map && '${v['locale']}'.toLowerCase().split(RegExp('[-_]')).first == language) v];
+  int rank(Map v) => ('${v['network_required']}' == '1' ? 0 : 10) + (places.keys.toList().indexOf('${v['locale']}'.split(RegExp('[-_]')).last.toUpperCase()) + 10) % 10;
+  found.sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : '${a['name']}'.compareTo('${b['name']}'));
+  final count = <String, int>{};
+  return [
+    for (final v in found)
+      (
+        voice: {'name': '${v['name']}', 'locale': '${v['locale']}'},
+        label: () {
+          final place = places['${v['locale']}'.split(RegExp('[-_]')).last.toUpperCase()] ?? '${v['locale']}';
+          final kind = '$place · ${'${v['network_required']}' == '1' ? 'online' : 'on the phone'}';
+          return '$kind ${count[kind] = (count[kind] ?? 0) + 1}';
+        }(),
+      ),
+  ];
+}
+
 class _Item {
   final bool me;
   final String text;
@@ -71,6 +92,7 @@ class _AssistantState extends State<AssistantScreen> {
   final speech = SpeechToText();
   final voice = FlutterTts();
   List voices = const [];
+  final chosen = <String, Map<String, String>>{}; // the voice picked for "en" and for "ur"
   _Item? waiting; // the card that has not been answered
   String language = 'ur', heard = '';
   bool busy = false, inCall = false, listening = false, urduVoice = false;
@@ -87,8 +109,61 @@ class _AssistantState extends State<AssistantScreen> {
     try {
       final found = await voice.getVoices;
       if (found is List) voices = found;
+      final saved = await SharedPreferences.getInstance();
+      for (final group in const ['en', 'ur']) {
+        final name = saved.getString('assistant.voice.$group'), locale = saved.getString('assistant.locale.$group');
+        if (name != null && locale != null) chosen[group] = {'name': name, 'locale': locale};
+      }
       urduVoice = bestVoice(voices, 'ur-PK') != null || await voice.isLanguageAvailable('ur-PK') == true;
     } catch (_) {}
+  }
+
+  Future<void> _use(Map<String, String>? picked, String locale) async {
+    await voice.setLanguage(picked?['locale'] ?? locale);
+    final one = picked ?? bestVoice(voices, locale);
+    if (one != null) await voice.setVoice(one);
+  }
+
+  /// Tap a voice to hear it; the last one tapped is the one used.
+  Future<void> _pickVoice() async {
+    _hangUp();
+    if (voices.isEmpty) await _voices();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => StatefulBuilder(
+        builder: (context, redraw) => SizedBox(
+          height: MediaQuery.of(context).size.height * 0.7,
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            const Text('Voice', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            const Text('Tap one to hear it. The last one you tap is used.', style: TextStyle(color: Colors.black54)),
+            for (final group in const [('en', 'English and Roman Urdu', 'Assalam o alaikum. Aaj ki attendance tayyar hai.'), ('ur', 'Urdu', 'السلام علیکم۔ آج کی حاضری تیار ہے۔')]) ...[
+              Padding(padding: const EdgeInsets.only(top: 14, bottom: 4), child: Text(group.$2, style: const TextStyle(fontWeight: FontWeight.w800))),
+              if (voicesFor(voices, group.$1).isEmpty) const Text('No voice for this language is installed on the phone.'),
+              for (final v in voicesFor(voices, group.$1))
+                ListTile(
+                  dense: true,
+                  title: Text(v.label),
+                  trailing: Icon(chosen[group.$1]?['name'] == v.voice['name'] ? Icons.check_circle : Icons.volume_up_outlined, color: brand),
+                  onTap: () async {
+                    redraw(() => chosen[group.$1] = v.voice);
+                    final saved = await SharedPreferences.getInstance();
+                    await saved.setString('assistant.voice.${group.$1}', v.voice['name']!);
+                    await saved.setString('assistant.locale.${group.$1}', v.voice['locale']!);
+                    try {
+                      await voice.stop();
+                      await _use(v.voice, v.voice['locale']!);
+                      await voice.speak(group.$3);
+                    } catch (_) {}
+                  },
+                ),
+            ],
+          ]),
+        ),
+      ),
+    );
+    await voice.stop();
   }
 
   @override
@@ -184,9 +259,7 @@ class _AssistantState extends State<AssistantScreen> {
     if (text.isNotEmpty) {
       try {
         final locale = _urdu(text) ? 'ur-PK' : language == 'en' ? 'en-US' : 'en-IN';
-        await voice.setLanguage(locale);
-        final best = bestVoice(voices, locale);
-        if (best != null) await voice.setVoice(best);
+        await _use(chosen[_urdu(text) ? 'ur' : 'en'], locale);
         // lists read better with a pause than with their symbols spoken
         await voice.speak(text.replaceAll(RegExp(r'[✓*#_`]|\p{Extended_Pictographic}', unicode: true), '').replaceAll(RegExp(r'\n\s*[-•]?\s*'), '. '));
       } catch (_) {}
@@ -332,6 +405,7 @@ class _AssistantState extends State<AssistantScreen> {
                 onSelectionChanged: (v) => setState(() => language = v.first),
               ),
               const Spacer(),
+              IconButton(tooltip: 'Choose a voice', onPressed: _pickVoice, icon: const Icon(Icons.record_voice_over_outlined)),
               IconButton(tooltip: 'New chat', onPressed: items.isEmpty ? null : _new, icon: const Icon(Icons.add_comment_outlined)),
               IconButton.filled(tooltip: inCall ? 'End the call' : 'Start a voice call', style: IconButton.styleFrom(backgroundColor: inCall ? Colors.red : brand), onPressed: _call, icon: Icon(inCall ? Icons.call_end : Icons.call, color: Colors.white)),
             ]),
