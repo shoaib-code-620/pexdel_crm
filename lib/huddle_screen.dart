@@ -42,7 +42,8 @@ class _HuddleState extends State<HuddleScreen> {
   static const base = '/web/admin/huddle';
   List<Map> people = const [];
   Map? huddle, asking; // the one I am watching; somebody wanting to see mine
-  bool loaded = false, seeing = false, canControl = false, polling = false;
+  bool loaded = false, seeing = false, canControl = false, polling = false, joined = false, slow = false;
+  Timer? patience;
   String? error, note;
   Timer? timer, watch;
   int since = 0;
@@ -155,13 +156,19 @@ class _HuddleState extends State<HuddleScreen> {
       if (!mounted || e.streams.isEmpty) return;
       video.srcObject = e.streams.first;
       setState(() => seeing = true);
+      patience?.cancel();
+      patience = Timer(const Duration(seconds: 12), () {
+        if (mounted && !joined) setState(() => slow = true);
+      });
     };
     pc.onDataChannel = (c) => channel = c;
     pc.onIceCandidate = (c) {
       if (c.candidate != null) _send('ice', jsonEncode(c.toMap()));
     };
     pc.onConnectionState = (s) {
-      if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed && peer == pc) _end('The connection failed. Try another network.');
+      if (peer != pc) return;
+      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected && mounted) setState(() { joined = true; slow = false; });
+      if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) _end('The two networks could not connect directly. Put both on the same Wi-Fi and ask again.');
     };
   }
 
@@ -205,7 +212,8 @@ class _HuddleState extends State<HuddleScreen> {
     channel = null;
     peer = null;
     huddle = null;
-    described = seeing = canControl = false;
+    described = seeing = canControl = joined = slow = false;
+    patience?.cancel();
     early.clear();
     if (ready) video.srcObject = null;
     WakelockPlus.disable().catchError((_) {});
@@ -288,6 +296,19 @@ class _HuddleState extends State<HuddleScreen> {
                         },
                         child: Stack(children: [
                           Positioned.fill(child: RTCVideoView(video)),
+                          if (!joined)
+                            Positioned.fill(
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Text(
+                                    slow ? 'No picture yet. The phone and the computer cannot reach each other. Try the same Wi-Fi for both.' : 'Connecting to their computer…',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              ),
+                            ),
                           if (touched != null)
                             Positioned(left: touched!.dx - 11, top: touched!.dy - 11, child: const IgnorePointer(child: Icon(Icons.radio_button_checked, size: 22, color: brand))),
                         ]),
