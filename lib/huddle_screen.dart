@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'actions.dart';
@@ -43,6 +44,9 @@ class _HuddleState extends State<HuddleScreen> {
   List<Map> people = const [];
   Map? huddle, asking; // the one I am watching; somebody wanting to see mine
   bool loaded = false, seeing = false, canControl = false, polling = false, joined = false, slow = false;
+  bool desktop = false, dragging = false; // their side is the SIS Windows app; the finger drags
+  Offset? lastAt, lastSpot;
+  DateTime lastTap = DateTime(0), lastMove = DateTime(0);
   Timer? patience;
   String? error, note;
   Timer? timer, watch;
@@ -161,7 +165,19 @@ class _HuddleState extends State<HuddleScreen> {
         if (mounted && !joined) setState(() => slow = true);
       });
     };
-    pc.onDataChannel = (c) => channel = c;
+    pc.onDataChannel = (c) {
+      channel = c;
+      c.onMessage = (m) async {
+        try {
+          final told = _m(jsonDecode(m.text));
+          if (told['t'] == 'desktop' && mounted) setState(() => desktop = true);
+          if (told['t'] == 'clip') {
+            await Clipboard.setData(ClipboardData(text: '${told['text'] ?? ''}'));
+            if (mounted) say(context, '${told['text'] ?? ''}'.isEmpty ? 'Their clipboard is empty.' : 'Copied to your phone.');
+          }
+        } catch (_) {}
+      };
+    };
     pc.onIceCandidate = (c) {
       if (c.candidate != null) _send('ice', jsonEncode(c.toMap()));
     };
@@ -212,7 +228,7 @@ class _HuddleState extends State<HuddleScreen> {
     channel = null;
     peer = null;
     huddle = null;
-    described = seeing = canControl = joined = slow = false;
+    described = seeing = canControl = joined = slow = desktop = dragging = false;
     patience?.cancel();
     early.clear();
     if (ready) video.srcObject = null;
@@ -247,6 +263,12 @@ class _HuddleState extends State<HuddleScreen> {
   }
 
   void _tap(Offset spot, Offset at) {
+    // a second quick tap nearby lands on the same spot, so Windows sees a double click
+    final now = DateTime.now();
+    if (desktop && lastAt != null && now.difference(lastTap) < const Duration(milliseconds: 500) && (spot - lastSpot!).distance < 24) at = lastAt!;
+    lastAt = at;
+    lastSpot = spot;
+    lastTap = now;
     // the website sends where the pointer is before it clicks
     if (!_tell({'t': 'cursor', 'x': at.dx, 'y': at.dy}) || !_tell({'t': 'click', 'x': at.dx, 'y': at.dy})) return;
     setState(() => touched = spot);
@@ -258,8 +280,51 @@ class _HuddleState extends State<HuddleScreen> {
   Future<void> _type() async {
     final text = await askText(context, 'Type into their screen');
     if (text == null) return;
+    if (desktop) {
+      _tell({'t': 'text', 'text': text});
+      return;
+    }
     for (final key in text.characters) {
       _tell({'t': 'key', 'key': key});
+    }
+  }
+
+  /// Copy, paste, drag and the rest, when their side is a whole computer.
+  Widget _desktopBar() {
+    Widget b(String label, IconData icon, VoidCallback onTap, {bool on = false}) => Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: ChoiceChip(avatar: Icon(icon, size: 16), label: Text(label), selected: on, showCheckmark: false, onSelected: (_) => onTap()),
+        );
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(children: [
+        b('Drag', Icons.pan_tool_alt_outlined, () => setState(() => dragging = !dragging), on: dragging),
+        b('Copy', Icons.copy, () {
+          if (_tell({'t': 'shortcut', 'key': 'c'})) Future<void>.delayed(const Duration(milliseconds: 300), () => _tell({'t': 'getclip'}));
+        }),
+        b('Paste', Icons.paste, () async {
+          final text = (await Clipboard.getData('text/plain'))?.text;
+          if (text != null && text.isNotEmpty) _tell({'t': 'setclip', 'text': text});
+          Future<void>.delayed(const Duration(milliseconds: 300), () => _tell({'t': 'shortcut', 'key': 'v'}));
+        }),
+        b('Select all', Icons.select_all, () => _tell({'t': 'shortcut', 'key': 'a'})),
+        b('Undo', Icons.undo, () => _tell({'t': 'shortcut', 'key': 'z'})),
+        b('Esc', Icons.close, () => _tell({'t': 'key', 'key': 'Escape'})),
+        b('Tab', Icons.keyboard_tab, () => _tell({'t': 'key', 'key': 'Tab'})),
+        b('Start', Icons.window, () => _tell({'t': 'key', 'key': 'Windows'})),
+      ]),
+    );
+  }
+
+  void _drag(String kind, Offset spot, Size box) {
+    final at = onTheirScreen(spot, box, video.videoWidth.toDouble(), video.videoHeight.toDouble());
+    if (kind == 'move' && DateTime.now().difference(lastMove) < const Duration(milliseconds: 40)) return;
+    lastMove = DateTime.now();
+    if (at != null) {
+      _tell({'t': kind, 'x': at.dx, 'y': at.dy});
+    } else if (kind == 'up') {
+      _tell({'t': 'up'});
     }
   }
 
@@ -277,6 +342,8 @@ class _HuddleState extends State<HuddleScreen> {
             ],
           ]),
         ),
+        if (desktop && canControl) _desktopBar(),
+        if (desktop && canControl) const Text('Tap to click, hold to right-click, tap twice to open.', style: TextStyle(fontSize: 12, color: Colors.black54)),
         if (seeing && !canControl) const Text('Pinch to zoom. Turn the phone sideways for a bigger view.', style: TextStyle(fontSize: 12, color: Colors.black54)),
         Expanded(
           child: Container(
@@ -287,9 +354,20 @@ class _HuddleState extends State<HuddleScreen> {
                 ? const Center(child: CircularProgressIndicator(color: brand))
                 : InteractiveViewer(
                     maxScale: 6,
+                    panEnabled: !dragging,
                     child: LayoutBuilder(
                       builder: (_, box) => GestureDetector(
                         behavior: HitTestBehavior.opaque,
+                        onLongPressStart: !desktop || dragging
+                            ? null
+                            : (t) {
+                                final at = onTheirScreen(t.localPosition, box.biggest, video.videoWidth.toDouble(), video.videoHeight.toDouble());
+                                if (at != null && _tell({'t': 'right', 'x': at.dx, 'y': at.dy})) HapticFeedback.mediumImpact();
+                              },
+                        onPanStart: !dragging ? null : (d) => _drag('down', d.localPosition, box.biggest),
+                        onPanUpdate: !dragging ? null : (d) { lastSpot = d.localPosition; _drag('move', d.localPosition, box.biggest); },
+                        onPanEnd: !dragging ? null : (d) => _drag('up', d.localPosition, box.biggest),
+                        onPanCancel: !dragging ? null : () => _tell({'t': 'up'}),
                         onTapUp: (t) {
                           final at = onTheirScreen(t.localPosition, box.biggest, video.videoWidth.toDouble(), video.videoHeight.toDouble());
                           if (at != null) _tap(t.localPosition, at);

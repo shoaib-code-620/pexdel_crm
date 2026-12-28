@@ -18,7 +18,7 @@ class Reminders {
     if (_ready) return;
     tzdata.initializeTimeZones();
     tz.setLocalLocation(tz.getLocation('Asia/Karachi'));
-    await _p.initialize(settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'), iOS: DarwinInitializationSettings()));
+    await _p.initialize(settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'), iOS: DarwinInitializationSettings(), windows: WindowsInitializationSettings(appName: 'SIS', appUserModelId: 'Sis.Crm.Desktop', guid: '7b0f3c2e-6a1d-4e58-9c43-2f5b8d1a9e07')));
     _ready = true;
   }
 

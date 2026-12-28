@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'agent_orb.dart';
 import 'crm_store.dart';
+import 'desktop/host.dart';
 import 'employee.dart';
 import 'lock.dart';
 import 'reminders.dart';
@@ -122,7 +124,7 @@ class App extends StatelessWidget {
               ]);
             },
           );
-          final gated = LockGate(store: store, child: AgentOrb(store: store, navigator: navigatorKey, child: withBanner));
+          final gated = LockGate(store: store, child: AgentOrb(store: store, navigator: navigatorKey, child: Platform.isWindows ? HostGate(store: store, child: withBanner) : withBanner));
           return crm.darkMode ? ColorFiltered(colorFilter: _darkFilter, child: gated) : gated;
         },
       ),
