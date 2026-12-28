@@ -28,6 +28,7 @@ import 'assistant_screen.dart';
 import 'data_screen.dart';
 import 'huddle_screen.dart';
 import 'meetings_screen.dart';
+import 'portal/team.dart';
 import 'theme.dart';
 import 'website_extras.dart';
 
@@ -87,6 +88,7 @@ final navItems = <NavItem>[
   NavItem('documents', 'My Documents', Icons.description_outlined, 'MAIN', (u) => !u.isOwner),
   NavItem('assistant', 'Ask Agent', Icons.smart_toy_outlined, 'MAIN', (u) => true),
   NavItem('huddle', 'Quick Huddle', Icons.screen_share_outlined, 'MAIN', (u) => u.can('huddle')),
+  NavItem('portal', 'Client Portal', Icons.storefront_outlined, 'MAIN', (u) => true),
   NavItem('meetings', 'Meetings', Icons.groups_outlined, 'MAIN', (u) => true),
   NavItem('hierarchy', 'Hierarchy', Icons.account_tree_outlined, 'HR', (u) => _p(u, 'hr_employees')),
   NavItem('letters', 'Letters', Icons.mail_outline, 'HR', (u) => _p(u, 'hr_employees')),
@@ -224,6 +226,7 @@ class _AdminShellState extends State<AdminShell> {
     }
     // connected to the server: show the website's own figures instead of what is on the phone
     final client = s.client;
+    if (p == 'portal') return const TeamPortal();
     if (s.remote && client != null) {
       // pages with their own actions, built from the developer's documented fields
       final area = areas[const {'hr_employees': 'employees', 'hr_performance': 'targets', 'team': 'performers'}[p] ?? p];

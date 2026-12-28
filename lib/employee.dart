@@ -1,3 +1,5 @@
+import 'portal/client.dart';
+import 'portal/data.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -25,6 +27,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _go() {
     HapticFeedback.mediumImpact();
+    // the client's login opens the client's side, not the staff app
+    if (isDemoClient(email.text, pw.text)) {
+      pw.clear();
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const ClientPortal()));
+      return;
+    }
     widget.store.login(email.text, pw.text).then((e) { if (mounted) setState(() => error = e); });
   }
 
@@ -100,6 +108,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 22),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClientSignIn())),
+                    icon: const Icon(Icons.storefront_outlined),
+                    label: const Text('I am a client'),
+                  ),
+                ),
                 if (!ApiConfig.useApi) Center(child: Text('Demo  ·  admin@sis.com / Admin@123  ·  user@sis.com / User@123', textAlign: TextAlign.center, style: TextStyle(color: ink.withValues(alpha: .45), fontSize: 11.5, height: 1.5))),
               ]),
             ),

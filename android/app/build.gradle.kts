@@ -28,10 +28,6 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // CLIENT_DEMO=1 builds the client demo as its own app, beside the real one.
-        val clientDemo = System.getenv("CLIENT_DEMO") == "1"
-        if (clientDemo) applicationIdSuffix = ".clientdemo"
-        manifestPlaceholders["appLabel"] = if (clientDemo) "SIS Client demo" else "SIS"
     }
 
     buildTypes {

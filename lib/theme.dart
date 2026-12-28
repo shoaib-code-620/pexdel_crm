@@ -210,7 +210,7 @@ class StatusChip extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 6, height: 6, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
         const SizedBox(width: 5),
-        Text(text, style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w700)),
+        Flexible(child: Text(text, style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w700))),
       ]),
     );
   }
