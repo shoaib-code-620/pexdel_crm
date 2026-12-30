@@ -79,7 +79,14 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (!locked) return widget.child;
+    // the app stays alive underneath, so a call still rings and a running one is not cut off
+    return Stack(textDirection: TextDirection.ltr, fit: StackFit.expand, children: [
+      Offstage(offstage: locked, child: widget.child),
+      if (locked) _cover(),
+    ]);
+  }
+
+  Widget _cover() {
     return Material(
       color: paper,
       child: Center(

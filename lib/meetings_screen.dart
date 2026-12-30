@@ -22,6 +22,12 @@ List<int> meetingIds(dynamic answer) {
       }
     } else if (v is Map) {
       if (key == 'meeting' && v['id'] is int) found.add(v['id'] as int);
+      // the pulse also answers as {meeting number: [who is in it]}
+      if (key == 'data' && v.entries.every((e) => int.tryParse('${e.key}') != null && e.value is List)) {
+        for (final k in v.keys) {
+          found.add(int.parse('$k'));
+        }
+      }
       v.forEach((k, e) => look(e, '$k'));
     }
   }

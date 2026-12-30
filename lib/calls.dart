@@ -103,12 +103,14 @@ class _CallWatcherState extends State<CallWatcher> {
     if (busy) return;
     busy = true;
     try {
-      final ids = await _pulse(client);
+      final pulse = await client.get('$_meetings/pulse');
+      final ids = meetingIds(pulse)..sort((a, b) => b.compareTo(a));
       final me = widget.store.me!.id;
+      debugPrint('ring: pulse ids=$ids answer=${'$pulse'.length > 700 ? '$pulse'.substring(0, 700) : pulse}');
       if (user != me) {
         user = me;
-        _seen.addAll(ids);
-        return;
+        // old meetings do not ring, but a call being made while the app was opening does
+        _seen.addAll(ids.skip(3));
       }
       for (final id in ids.where((id) => !_seen.contains(id))) {
         _seen.add(id);
@@ -117,6 +119,9 @@ class _CallWatcherState extends State<CallWatcher> {
         final meeting = _m(d['meeting']);
         final ring = ringFrom('${meeting['title'] ?? d['title'] ?? ''}');
         final status = '${meeting['status'] ?? d['status'] ?? ''}';
+        final mine = '${_m(d['me'])['state'] ?? ''}';
+        debugPrint('ring: meeting $id title=${meeting['title'] ?? d['title']} status=$status me=$mine keys=${d.keys.toList()}');
+        if (const ['joined', 'left', 'declined'].contains(mine)) continue;
         if (ring == null || ring.from == widget.store.me?.name || const ['ended', 'cancelled', 'lapsed'].contains(status)) continue;
         final navigator = widget.navigator.currentState;
         if (navigator == null) return;
@@ -125,8 +130,8 @@ class _CallWatcherState extends State<CallWatcher> {
         navigator.push(MaterialPageRoute(builder: (_) => IncomingCall(client, id, ring.from, video: ring.video)));
         break;
       }
-    } catch (_) {
-      // try again on the next round
+    } catch (e) {
+      debugPrint('ring: $e'); // try again on the next round
     } finally {
       busy = false;
     }
