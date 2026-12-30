@@ -1,6 +1,7 @@
 // The meetings page: start one, or walk into one that is on.
 import 'package:flutter/material.dart';
 import 'api/api_client.dart';
+import 'chat_text.dart';
 import 'meeting_room.dart';
 import 'theme.dart';
 import 'web_forms.dart';
@@ -56,11 +57,13 @@ class _MeetingsState extends State<MeetingsScreen> {
   Future<void> _load() async {
     try {
       final found = <({int id, String title, String status})>[];
-      for (final id in (await _ids()).take(8)) {
+      for (final id in (await _ids()).take(24)) {
+        if (found.length >= 8) break;
         try {
           final r = await widget.client.get('/web/admin/tasks/meetings/$id');
           final d = r is Map && r['data'] is Map ? r['data'] as Map : const {};
           final m = d['meeting'] is Map ? d['meeting'] as Map : d;
+          if (ringFrom('${m['title']}') != null) continue; // a phone call, not a meeting
           found.add((id: id, title: '${m['title'] ?? 'Meeting $id'}', status: '${m['status'] ?? ''}'));
         } on ApiException catch (_) {
           // one that is not open to this person

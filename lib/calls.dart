@@ -65,9 +65,9 @@ Future<int?> startCall(ApiClient client, {required bool video, required List<int
   return id;
 }
 
-Future<void> openCall(BuildContext context, ApiClient client, int id, {required bool video}) {
+Future<void> openCall(BuildContext context, ApiClient client, int id, {required bool video, String name = ''}) {
   _seen.add(id);
-  return Navigator.push(context, MaterialPageRoute(builder: (_) => MeetingRoom(client, id, autoJoin: true, video: video)));
+  return Navigator.push(context, MaterialPageRoute(builder: (_) => MeetingRoom(client, id, autoJoin: true, video: video, name: name)));
 }
 
 /// Watches for somebody calling while the app is open.
@@ -195,7 +195,7 @@ class _IncomingState extends State<IncomingCall> {
                 FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white), onPressed: () { _note('declined'); Navigator.pop(context); }, icon: const Icon(Icons.call_end), label: const Text('Decline')),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                  onPressed: () { _note('in'); Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MeetingRoom(widget.client, widget.id, autoJoin: true, video: widget.video))); },
+                  onPressed: () { _note('in'); Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MeetingRoom(widget.client, widget.id, autoJoin: true, video: widget.video, name: widget.from))); },
                   icon: Icon(widget.video ? Icons.videocam : Icons.call),
                   label: const Text('Accept'),
                 ),

@@ -216,7 +216,7 @@ class _LiveChatState extends State<LiveChatScreen> {
         appBar: topBar(context, 'Team Chat', actions: [
           IconButton(tooltip: 'Call history', icon: const Icon(Icons.history), onPressed: () {
             CallLog.owner = '$myId';
-            Navigator.push(context, MaterialPageRoute(builder: (_) => CallHistory(onJoin: (c) => openCall(context, widget.client, c.meeting, video: c.video))));
+            Navigator.push(context, MaterialPageRoute(builder: (_) => CallHistory(onJoin: (c) => openCall(context, widget.client, c.meeting, video: c.video, name: c.who))));
           }),
           IconButton(tooltip: 'New group', icon: const Icon(Icons.group_add_outlined), onPressed: _newGroup)]),
         floatingActionButton: loaded ? Padding(padding: const EdgeInsets.only(bottom: 90), child: FloatingActionButton.extended(onPressed: _pickPerson, icon: const Icon(Icons.edit_outlined), label: const Text('New message'))) : null,
@@ -364,7 +364,7 @@ class _ConversationState extends State<ConversationScreen> {
       await _post(widget.id, callMessage(id, video));
       CallLog.owner = '${widget.myId}';
       await CallLog.add(CallRecord(id, chosen.map((p) => p.name).join(', '), 'out', video, DateTime.now()));
-      if (mounted) await openCall(context, widget.client, id, video: video);
+      if (mounted) await openCall(context, widget.client, id, video: video, name: chosen.map((p) => p.name).join(', '));
       await _load();
     } on ApiException catch (e) {
       if (mounted) say(context, 'No call: ${e.message}');
@@ -456,7 +456,7 @@ class _ConversationState extends State<ConversationScreen> {
               if (call != null)
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(mainAxisSize: MainAxisSize.min, children: [Icon(call.video ? Icons.videocam : Icons.call, size: 18), const SizedBox(width: 6), Text(call.video ? 'Video call' : 'Voice call', style: const TextStyle(fontWeight: FontWeight.w700))]),
-                  TextButton(onPressed: () => openCall(context, widget.client, call.id, video: call.video), child: const Text('Join call')),
+                  TextButton(onPressed: () => openCall(context, widget.client, call.id, video: call.video, name: widget.name), child: const Text('Join call')),
                 ])
               else
                 Text.rich(TextSpan(children: [for (final part in mentionParts(body, [...widget.members, widget.myName])) TextSpan(text: part.$1, style: part.$2 ? const TextStyle(color: brand, fontWeight: FontWeight.w800) : null)]), style: const TextStyle(fontSize: 15)),

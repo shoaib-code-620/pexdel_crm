@@ -44,9 +44,10 @@ class _Peer {
 class MeetingRoom extends StatefulWidget {
   final ApiClient client;
   final int id;
-  /// Opened as a call from a chat: go straight in, with the camera for a video call.
+  /// Opened as a call: go straight in and look like a phone call, not a meeting. [name] is who it is with.
   final bool autoJoin, video;
-  const MeetingRoom(this.client, this.id, {this.autoJoin = false, this.video = false, super.key});
+  final String name;
+  const MeetingRoom(this.client, this.id, {this.autoJoin = false, this.video = false, this.name = '', super.key});
   @override
   State<MeetingRoom> createState() => _RoomState();
 }
@@ -74,6 +75,45 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
   void initState() {
     super.initState();
     _start();
+    if (widget.autoJoin) second = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  // a call: how long it has run, and when to put it down by itself
+  Timer? second;
+  int waited = 0, talked = 0, alone = 0;
+  bool answered = false, tried = false, closing = false;
+
+  List<Map> get _others => [for (final p in people) if (p['state'] == 'joined' && _i(p['id']) != _i(me['id'])) p];
+
+  void _tick() {
+    if (!mounted || closing) return;
+    if (joined && _others.isNotEmpty) {
+      answered = true;
+      alone = 0;
+      talked++;
+    } else if (joined) {
+      answered ? alone++ : waited++;
+    }
+    // the others hung up, or nobody picked up
+    if (alone >= 5 || waited >= 45) {
+      _endCall(say: answered ? 'Call ended' : 'No answer');
+    } else {
+      setState(() {});
+    }
+  }
+
+  Future<void> _endCall({String? say}) async {
+    if (closing) return;
+    closing = true;
+    final what = _on(me['runs']) && _others.length <= 1 ? 'end' : 'leave';
+    final messenger = ScaffoldMessenger.of(context);
+    if (joined) {
+      await _hangup(quiet: true);
+      widget.client.post('$base/act', {'do': what}).catchError((_) => null);
+    }
+    if (!mounted) return;
+    if (say != null) messenger.showSnackBar(SnackBar(content: Text(say)));
+    Navigator.pop(context);
   }
 
   Future<void> _start() async {
@@ -90,6 +130,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     setState(() {});
     await _poll();
     if (mounted && widget.autoJoin && error == null) await _walkIn();
+    if (mounted) setState(() => tried = true);
     // quicker while connections are being set up: the website's limit is 120 requests a minute
     timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       final settling = joined && peers.values.any((p) => p.pc.connectionState != RTCPeerConnectionState.RTCPeerConnectionStateConnected);
@@ -101,6 +142,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
   @override
   void dispose() {
     timer?.cancel();
+    second?.cancel();
     if (joined) widget.client.post('$base/act', {'do': 'leave'}).catchError((_) => null);
     _hangup(quiet: true);
     myCam.dispose();
@@ -123,6 +165,78 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     } on ApiException catch (e) {
       if (mounted) say(context, 'Not added: ${e.message}');
     }
+  }
+
+  String get _callState {
+    if (error != null) return 'This call has ended';
+    if (!joined) return !tried || joining ? 'Connecting…' : note ?? 'This call has ended';
+    if (_others.isEmpty) return answered ? 'Call ended' : 'Calling…';
+    final connected = peers.values.any((p) => p.pc.connectionState == RTCPeerConnectionState.RTCPeerConnectionStateConnected);
+    if (!connected) return 'Connecting…';
+    return '${(talked ~/ 60).toString().padLeft(2, '0')}:${(talked % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// The call as a phone shows it: who, how long, and the buttons.
+  Widget _callScreen() {
+    final others = _others;
+    final who = widget.name.isNotEmpty ? widget.name : others.isNotEmpty ? others.map((p) => p['name']).join(', ') : 'Call';
+    final pictures = [for (final p in others) if (peers[_i(p['id'])] case final peer? when peer.screen.srcObject != null || peer.cam.srcObject != null) peer.screen.srcObject != null ? peer.screen : peer.cam];
+    Widget button(IconData icon, String label, VoidCallback? tap, {bool on = false, Color? fill}) => Column(mainAxisSize: MainAxisSize.min, children: [
+          IconButton.filled(
+            tooltip: label,
+            iconSize: 28,
+            style: IconButton.styleFrom(backgroundColor: fill ?? (on ? Colors.white : Colors.white24), foregroundColor: fill != null ? Colors.white : on ? ink : Colors.white, minimumSize: const Size(60, 60)),
+            onPressed: tap,
+            icon: Icon(icon),
+          ),
+          const SizedBox(height: 4),
+          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ]);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _endCall();
+      },
+      child: Scaffold(
+        backgroundColor: ink,
+        body: SafeArea(
+          child: Stack(children: [
+            if (pictures.isNotEmpty)
+              Positioned.fill(child: Column(children: [for (final v in pictures) Expanded(child: RTCVideoView(v, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))])),
+            Positioned.fill(
+              child: Column(children: [
+                const SizedBox(height: 36),
+                if (pictures.isEmpty) ...[const Spacer(), Avatar(who, size: 120), const SizedBox(height: 20)],
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(who, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800))),
+                const SizedBox(height: 6),
+                Text(_callState, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 15)),
+                if (joined && others.length > 1) Text('${others.length + 1} people', style: const TextStyle(color: Colors.white54)),
+                const Spacer(),
+                if (joined)
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                    button(muted ? Icons.mic_off : Icons.mic, 'Mute', _mute, on: muted),
+                    button(loud ? Icons.volume_up : Icons.hearing, 'Speaker', _speaker, on: loud),
+                    button(cam == null ? Icons.videocam_off : Icons.videocam, 'Video', _camera, on: cam != null),
+                    if (cam != null) button(Icons.cameraswitch_outlined, 'Flip', _flip),
+                    button(Icons.person_add_alt, 'Add', _addPeople),
+                  ]),
+                const SizedBox(height: 22),
+                button(Icons.call_end, joined ? 'End' : 'Close', () => _endCall(), fill: Colors.red),
+                const SizedBox(height: 24),
+              ]),
+            ),
+            if (cam != null)
+              Positioned(
+                right: 12,
+                top: 12,
+                width: 100,
+                height: 140,
+                child: ClipRRect(borderRadius: BorderRadius.circular(14), child: RTCVideoView(myCam, mirror: front, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
+              ),
+          ]),
+        ),
+      ),
+    );
   }
 
   Future<void> _walkIn() async {
@@ -673,6 +787,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.autoJoin) return _callScreen();
     final live = status == 'live';
     final runs = _on(me['runs']);
     final mayJoin = live && (const ['invited', 'joined', 'left'].contains(me['state']) || runs);
