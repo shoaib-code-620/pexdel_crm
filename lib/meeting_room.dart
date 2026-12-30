@@ -194,7 +194,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     if (error != null) return 'This call has ended';
     if (!joined) return !tried || joining ? 'Connecting…' : note ?? 'This call has ended';
     if (_others.isEmpty) return answered ? 'Call ended' : 'Calling…';
-    if (!_connected) return stuck < 15 ? 'Connecting…' : 'Cannot connect on this network.\nPut both phones on the same Wi-Fi.';
+    if (!_connected) return stuck < 15 ? 'Connecting…' : 'Cannot connect.\nHang up and call again.';
     return '${(talked ~/ 60).toString().padLeft(2, '0')}:${(talked % 60).toString().padLeft(2, '0')}';
   }
 
@@ -430,12 +430,23 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
       p.videos[e.streams.first.id] = e.streams.first;
       _sort(p);
     };
-    pc.onRenegotiationNeeded = () => _offer(p);
+    // Both offering at once tangles the set-up, so one side goes first. The other offers only if nothing comes.
+    pc.onRenegotiationNeeded = () {
+      if (p.remoteSet || !isPolite(_i(me['id']), p.id)) {
+        _offer(p);
+      } else {
+        Future<void>.delayed(const Duration(seconds: 7), () {
+          if (!p.dead && !p.remoteSet) _offer(p);
+        });
+      }
+    };
     pc.onIceCandidate = (c) {
       // candidates found before the description went out travel inside it
       if (p.sent && c.candidate != null) _send(p, {'candidate': c.toMap()});
     };
+    pc.onIceConnectionState = (s) => debugPrint('call: ice ${p.id} $s');
     pc.onConnectionState = (s) {
+      debugPrint('call: connection ${p.id} $s');
       if (p.dead || !mounted) return;
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         setState(() => note = 'The connection to ${_name(p.id)} failed. Trying again. Another network may work better.');
@@ -459,7 +470,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     try {
       final offer = await p.pc.createOffer();
       // an offer from the other side may have arrived meanwhile
-      if (p.pc.signalingState == RTCSignalingState.RTCSignalingStateHaveRemoteOffer) return;
+      if (await p.pc.getSignalingState() == RTCSignalingState.RTCSignalingStateHaveRemoteOffer) return;
       await p.pc.setLocalDescription(offer);
       await _sendDescription(p);
     } catch (_) {
@@ -483,9 +494,17 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
 
   Future<void> _send(_Peer p, Map<String, dynamic> msg) async {
     final body = {...msg, 'conn': conn, 'to': p.conn, if (msg['description'] != null) 'kinds': {if (cam != null) cam!.id: 'cam'}};
-    try {
-      await widget.client.post('$base/signal', {'to': p.id, 'payload': jsonEncode(body)});
-    } on ApiException catch (_) {}
+    // a lost description leaves the call hanging, so it is worth a few tries
+    for (var i = 0; i < 4 && !p.dead; i++) {
+      try {
+        await widget.client.post('$base/signal', {'to': p.id, 'payload': jsonEncode(body)});
+        debugPrint('call: sent ${msg.keys.first} to ${p.id}');
+        return;
+      } on ApiException catch (e) {
+        debugPrint('call: ${msg.keys.first} not sent to ${p.id}: ${e.status} ${e.message}');
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
+    }
   }
 
   void _sort(_Peer p) {
@@ -508,11 +527,15 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
       final desc = _m(msg['description']), c = _m(msg['candidate']);
       if (desc.isNotEmpty) {
         final offer = desc['type'] == 'offer';
-        final collision = offer && (p.making || (p.pc.signalingState != null && p.pc.signalingState != RTCSignalingState.RTCSignalingStateStable));
+        // asked of the connection itself: the remembered state lags behind
+        final state = await p.pc.getSignalingState();
+        final waiting = state != null && state != RTCSignalingState.RTCSignalingStateStable;
+        final collision = offer && (p.making || waiting);
+        debugPrint('call: got ${desc['type']} from $from, state=$state making=${p.making}');
         p.ignore = !isPolite(_i(me['id']), p.id) && collision;
         if (p.ignore) return true;
         // phones do not give way on their own, as browsers do
-        if (collision) await p.pc.setLocalDescription(RTCSessionDescription('', 'rollback'));
+        if (offer && waiting) await p.pc.setLocalDescription(RTCSessionDescription('', 'rollback'));
         await p.pc.setRemoteDescription(RTCSessionDescription('${desc['sdp']}', '${desc['type']}'));
         p.remoteSet = true;
         for (final w in p.waiting) {
@@ -527,8 +550,8 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
         final candidate = RTCIceCandidate('${c['candidate']}', c['sdpMid'] as String?, c['sdpMLineIndex'] == null ? null : _i(c['sdpMLineIndex']));
         p.remoteSet ? await p.pc.addCandidate(candidate) : p.waiting.add(candidate);
       }
-    } catch (_) {
-      // a stale offer
+    } catch (e) {
+      debugPrint('call: signal from $from not applied: $e'); // usually a stale offer
     }
     return true;
   }
