@@ -184,7 +184,7 @@ class _TellUsState extends State<TellUsPage> {
   final speech = SpeechToText();
   final said = TextEditingController();
   bool listening = false;
-  String language = 'en';
+  final language = 'en';
 
   @override
   void dispose() {
@@ -245,14 +245,6 @@ class _TellUsState extends State<TellUsPage> {
           ),
         ),
         const SizedBox(height: 14),
-        Center(
-          child: SegmentedButton<String>(
-            segments: const [ButtonSegment(value: 'en', label: Text('English')), ButtonSegment(value: 'ur', label: Text('اردو'))],
-            selected: {language},
-            onSelectionChanged: (v) => setState(() => language = v.first),
-          ),
-        ),
-        const SizedBox(height: 12),
         TextField(controller: said, minLines: 3, maxLines: 6, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Your words appear here. You can also type.')),
         const SizedBox(height: 12),
         FilledButton.icon(

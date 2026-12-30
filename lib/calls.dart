@@ -2,13 +2,13 @@
 // person's app rings when it sees it. It can only ring while the app is open; there is no push yet.
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'api/api_client.dart';
 import 'call_log.dart';
 import 'chat_text.dart';
 import 'meeting_room.dart';
 import 'meetings_screen.dart';
 import 'reminders.dart';
+import 'ring.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -88,7 +88,7 @@ class _CallWatcherState extends State<CallWatcher> {
   @override
   void initState() {
     super.initState();
-    timer = Timer.periodic(const Duration(seconds: 8), (_) => _look());
+    timer = Timer.periodic(const Duration(seconds: 4), (_) => _look());
   }
 
   @override
@@ -151,23 +151,36 @@ class _IncomingState extends State<IncomingCall> {
   @override
   void initState() {
     super.initState();
-    Reminders.show('${widget.video ? 'Video' : 'Voice'} call', '${widget.from} is calling').catchError((_) {});
-    HapticFeedback.vibrate();
-    buzz = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (++rings >= 20) {
+    Ring.incoming();
+    // only when the app is out of sight does it need a notification to be found
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      Reminders.show('${widget.video ? 'Video' : 'Voice'} call', '${widget.from} is calling').catchError((_) {});
+    }
+    buzz = Timer.periodic(const Duration(seconds: 2), (_) async {
+      // ring for 40 seconds, or until the caller gives up
+      if (++rings >= 20 || (rings.isEven && await _over())) {
+        if (noted || !mounted) return;
         _note('missed');
-        if (mounted) Navigator.maybePop(context);
-        return;
+        Navigator.maybePop(context);
       }
-      HapticFeedback.vibrate();
-      SystemSound.play(SystemSoundType.alert);
     });
+  }
+
+  Future<bool> _over() async {
+    try {
+      final d = _m(_m(await widget.client.get('$_meetings/${widget.id}'))['data']);
+      return const ['ended', 'cancelled', 'lapsed'].contains('${_m(d['meeting'])['status'] ?? d['status'] ?? ''}');
+    } on ApiException catch (e) {
+      return e.status == 403 || e.status == 404;
+    }
   }
 
   bool noted = false;
   void _note(String way) {
     if (noted) return;
     noted = true;
+    buzz?.cancel();
+    Ring.stop();
     CallLog.add(CallRecord(widget.id, widget.from, way, widget.video, DateTime.now()));
   }
 
@@ -192,7 +205,11 @@ class _IncomingState extends State<IncomingCall> {
               Text('${widget.video ? 'Video' : 'Voice'} call', style: const TextStyle(color: Colors.white70)),
               const Spacer(),
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white), onPressed: () { _note('declined'); Navigator.pop(context); }, icon: const Icon(Icons.call_end), label: const Text('Decline')),
+                FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white), onPressed: () {
+                  _note('declined');
+                  widget.client.post('$_meetings/${widget.id}/act', {'do': 'decline'}).catchError((_) => null);
+                  Navigator.pop(context);
+                }, icon: const Icon(Icons.call_end), label: const Text('Decline')),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
                   onPressed: () { _note('in'); Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MeetingRoom(widget.client, widget.id, autoJoin: true, video: widget.video, name: widget.from))); },

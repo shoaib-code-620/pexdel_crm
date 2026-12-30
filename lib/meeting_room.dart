@@ -9,6 +9,7 @@ import 'actions.dart';
 import 'agent_orb.dart';
 import 'api/api_client.dart';
 import 'call_log.dart';
+import 'ring.dart';
 import 'theme.dart';
 import 'web_forms.dart';
 
@@ -81,7 +82,10 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
   // a call: how long it has run, and when to put it down by itself
   Timer? second;
   int waited = 0, talked = 0, alone = 0;
-  bool answered = false, tried = false, closing = false;
+  bool answered = false, tried = false, closing = false, sounding = false;
+  int stuck = 0;
+
+  bool get _connected => peers.values.any((p) => p.pc.connectionState == RTCPeerConnectionState.RTCPeerConnectionStateConnected);
 
   List<Map> get _others => [for (final p in people) if (p['state'] == 'joined' && _i(p['id']) != _i(me['id'])) p];
 
@@ -94,8 +98,19 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     } else if (joined) {
       answered ? alone++ : waited++;
     }
-    // the others hung up, or nobody picked up
-    if (alone >= 5 || waited >= 45) {
+    // the caller hears it ringing until somebody picks up
+    final ringing = joined && !answered && _on(me['runs']);
+    if (ringing != sounding) {
+      sounding = ringing;
+      ringing ? Ring.calling() : Ring.stop();
+    }
+    stuck = joined && _others.isNotEmpty && !_connected ? stuck + 1 : 0;
+    final asked = [for (final p in people) if (_i(p['id']) != _i(me['id'])) p];
+    final refused = !answered && asked.isNotEmpty && asked.every((p) => p['state'] == 'declined');
+    // the others hung up, said no, or nobody picked up
+    if (refused) {
+      _endCall(say: 'Call declined');
+    } else if (alone >= 5 || waited >= 45) {
       _endCall(say: answered ? 'Call ended' : 'No answer');
     } else {
       setState(() {});
@@ -143,6 +158,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
   void dispose() {
     timer?.cancel();
     second?.cancel();
+    if (widget.autoJoin) Ring.stop();
     if (joined) widget.client.post('$base/act', {'do': 'leave'}).catchError((_) => null);
     _hangup(quiet: true);
     myCam.dispose();
@@ -171,8 +187,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     if (error != null) return 'This call has ended';
     if (!joined) return !tried || joining ? 'Connecting…' : note ?? 'This call has ended';
     if (_others.isEmpty) return answered ? 'Call ended' : 'Calling…';
-    final connected = peers.values.any((p) => p.pc.connectionState == RTCPeerConnectionState.RTCPeerConnectionStateConnected);
-    if (!connected) return 'Connecting…';
+    if (!_connected) return stuck < 15 ? 'Connecting…' : 'Cannot connect on this network.\nPut both phones on the same Wi-Fi.';
     return '${(talked ~/ 60).toString().padLeft(2, '0')}:${(talked % 60).toString().padLeft(2, '0')}';
   }
 

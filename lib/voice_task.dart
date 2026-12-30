@@ -95,7 +95,8 @@ class VoiceNoteSheet extends StatefulWidget {
 class _VoiceState extends State<VoiceNoteSheet> {
   final speech = SpeechToText();
   final text = TextEditingController();
-  String before = '', language = 'en';
+  String before = '';
+  final language = 'en';
   bool listening = false, wanted = false;
   String? error;
 
@@ -162,12 +163,6 @@ class _VoiceState extends State<VoiceNoteSheet> {
             const Text('Voice task', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             const SizedBox(height: 6),
             const Text('Say who, what and by when. For example: "Ask Faizan to fix the home page by Friday, urgent."', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
-            const SizedBox(height: 14),
-            SegmentedButton<String>(
-              segments: const [ButtonSegment(value: 'en', label: Text('English')), ButtonSegment(value: 'ur', label: Text('اردو'))],
-              selected: {language},
-              onSelectionChanged: wanted ? null : (v) => setState(() => language = v.first),
-            ),
             const SizedBox(height: 14),
             IconButton.filled(
               iconSize: 40,

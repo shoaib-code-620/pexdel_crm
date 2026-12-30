@@ -1,4 +1,4 @@
-// The CRM's assistant ("Ask Agent"), as on the website: type or talk in English or Urdu.
+// The CRM's assistant ("Ask Agent"), as on the website: type or talk in English.
 // It only changes something after the card it shows is approved.
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -98,7 +98,8 @@ class _AssistantState extends State<AssistantScreen> with HidesOrb {
   List voices = const [];
   final chosen = <String, Map<String, String>>{}; // the voice picked for "en" and for "ur"
   _Item? waiting; // the card that has not been answered
-  String language = 'ur', heard = '';
+  final language = 'en';
+  String heard = '';
   bool busy = false, inCall = false, listening = false, urduVoice = false;
   int quiet = 0;
 
@@ -114,8 +115,6 @@ class _AssistantState extends State<AssistantScreen> with HidesOrb {
       final found = await voice.getVoices;
       if (found is List) voices = found;
       final saved = await SharedPreferences.getInstance();
-      final last = saved.getString('assistant.language');
-      if (last != null && mounted) setState(() => language = last);
       for (final group in const ['en', 'ur']) {
         final name = saved.getString('assistant.voice.$group'), locale = saved.getString('assistant.locale.$group');
         if (name != null && locale != null) chosen[group] = {'name': name, 'locale': locale};
@@ -144,7 +143,7 @@ class _AssistantState extends State<AssistantScreen> with HidesOrb {
           child: ListView(padding: const EdgeInsets.all(16), children: [
             const Text('Voice', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
             const Text('Tap one to hear it. The last one you tap is used.', style: TextStyle(color: Colors.black54)),
-            for (final group in const [('en', 'English and Roman Urdu', 'Assalam o alaikum. Aaj ki attendance tayyar hai.'), ('ur', 'Urdu', 'السلام علیکم۔ آج کی حاضری تیار ہے۔')]) ...[
+            for (final group in const [('en', 'English', 'Hello. Today\'s attendance is ready.')]) ...[
               Padding(padding: const EdgeInsets.only(top: 14, bottom: 4), child: Text(group.$2, style: const TextStyle(fontWeight: FontWeight.w800))),
               if (voicesFor(voices, group.$1).isEmpty) const Text('No voice for this language is installed on the phone.'),
               for (final v in voicesFor(voices, group.$1))
@@ -405,14 +404,6 @@ class _AssistantState extends State<AssistantScreen> with HidesOrb {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(children: [
-              SegmentedButton<String>(
-                segments: const [ButtonSegment(value: 'ur', label: Text('اردو')), ButtonSegment(value: 'en', label: Text('English'))],
-                selected: {language},
-                onSelectionChanged: (v) {
-                  setState(() => language = v.first);
-                  SharedPreferences.getInstance().then((p) => p.setString('assistant.language', language));
-                },
-              ),
               const Spacer(),
               IconButton(tooltip: 'Choose a voice', onPressed: _pickVoice, icon: const Icon(Icons.record_voice_over_outlined)),
               IconButton(tooltip: 'New chat', onPressed: items.isEmpty ? null : _new, icon: const Icon(Icons.add_comment_outlined)),
