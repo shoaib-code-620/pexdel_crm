@@ -8,6 +8,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'actions.dart';
 import 'agent_orb.dart';
 import 'api/api_client.dart';
+import 'call_log.dart';
 import 'theme.dart';
 import 'web_forms.dart';
 
@@ -107,6 +108,23 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     super.dispose();
   }
 
+  /// Brings more people into the call that is running; their app rings.
+  Future<void> _addPeople() async {
+    try {
+      final d = _m(_m(await widget.client.get('/web/chat'))['data']);
+      final here = {for (final p in people) if (p['state'] == 'joined') _i(p['id'])};
+      final list = [for (final p in _l(d['people'])) if (p is Map && !here.contains(_i(p['id'])) && _i(p['id']) != _i(_m(d['me'])['id'])) (id: _i(p['id']), name: '${p['name'] ?? ''}')];
+      if (!mounted) return;
+      final chosen = await pickPeople(context, list, title: 'Add people to the call', yes: 'Add');
+      if (chosen == null) return;
+      await widget.client.post('$base/invite', {'people': [for (final p in chosen) p.id]});
+      if (mounted) say(context, 'Invited. Their app rings if it is open.');
+      await _poll();
+    } on ApiException catch (e) {
+      if (mounted) say(context, 'Not added: ${e.message}');
+    }
+  }
+
   Future<void> _walkIn() async {
     if (status == 'reserved' && _on(me['runs'])) await _act('claim');
     if (!mounted || status != 'live' || !(const ['invited', 'joined', 'left'].contains(me['state']) || _on(me['runs']))) return;
@@ -123,7 +141,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     } on ApiException catch (e) {
       if (e.status == 403 || e.status == 404) {
         await _hangup();
-        if (mounted) setState(() => error = 'This meeting is not open to you. It may have ended.');
+        if (mounted) setState(() => error = 'This meeting is not open to you. It may have ended.\n\nMeeting ${widget.id}: ${e.message}');
       }
     } finally {
       busy = false;
@@ -681,6 +699,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
                       child: Row(children: [
                         IconButton(tooltip: 'Back', onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back, color: Colors.white)),
                         Expanded(child: Text(joined ? title : '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600))),
+                        if (joined) IconButton(tooltip: 'Add people', onPressed: _addPeople, icon: const Icon(Icons.person_add_alt, color: Colors.white)),
                         if (joined && cam != null) IconButton(tooltip: 'Switch camera', onPressed: _flip, icon: const Icon(Icons.cameraswitch_outlined, color: Colors.white)),
                         if (joined) IconButton(tooltip: loud ? 'Use the earpiece' : 'Use the speaker', onPressed: _speaker, icon: Icon(loud ? Icons.volume_up : Icons.hearing, color: Colors.white)),
                       ]),

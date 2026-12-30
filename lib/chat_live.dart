@@ -6,8 +6,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import 'actions.dart';
 import 'api/api_client.dart';
+import 'call_log.dart';
 import 'calls.dart';
 import 'chat_text.dart';
+import 'swipe_reply.dart';
 import 'theme.dart';
 import 'web_forms.dart';
 
@@ -123,7 +125,7 @@ class _LiveChatState extends State<LiveChatScreen> {
         context,
         MaterialPageRoute(
             builder: (_) => ConversationScreen(widget.client, id, name, myId,
-                myName: myName, group: thread['type'] == 'group', memberIds: memberIds(thread, people, myId), members: memberNames(thread, people, myId), others: [for (final t in threads) if (_i(t['id']) != id) (id: _i(t['id']) ?? 0, name: threadName(t, myName))])));
+                myName: myName, everyone: [for (final p in people) if (_i(p['id']) != null && _i(p['id']) != myId) (id: _i(p['id'])!, name: '${p['name'] ?? ''}')], group: thread['type'] == 'group', memberIds: memberIds(thread, people, myId), members: memberNames(thread, people, myId), others: [for (final t in threads) if (_i(t['id']) != id) (id: _i(t['id']) ?? 0, name: threadName(t, myName))])));
     _load();
   }
 
@@ -211,7 +213,12 @@ class _LiveChatState extends State<LiveChatScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: topBar(context, 'Team Chat', actions: [IconButton(tooltip: 'New group', icon: const Icon(Icons.group_add_outlined), onPressed: _newGroup)]),
+        appBar: topBar(context, 'Team Chat', actions: [
+          IconButton(tooltip: 'Call history', icon: const Icon(Icons.history), onPressed: () {
+            CallLog.owner = '$myId';
+            Navigator.push(context, MaterialPageRoute(builder: (_) => CallHistory(onJoin: (c) => openCall(context, widget.client, c.meeting, video: c.video))));
+          }),
+          IconButton(tooltip: 'New group', icon: const Icon(Icons.group_add_outlined), onPressed: _newGroup)]),
         floatingActionButton: loaded ? Padding(padding: const EdgeInsets.only(bottom: 90), child: FloatingActionButton.extended(onPressed: _pickPerson, icon: const Icon(Icons.edit_outlined), label: const Text('New message'))) : null,
         body: RefreshIndicator(
           color: brand,
@@ -249,7 +256,8 @@ class ConversationScreen extends StatefulWidget {
   final List<int> memberIds;
   final List<String> members;
   final List<({int id, String name})> others; // where a message can be forwarded
-  const ConversationScreen(this.client, this.id, this.name, this.myId, {this.myName = '', this.group = false, this.memberIds = const [], this.members = const [], this.others = const [], super.key});
+  final List<({int id, String name})> everyone; // who can be added to a call
+  const ConversationScreen(this.client, this.id, this.name, this.myId, {this.myName = '', this.group = false, this.memberIds = const [], this.members = const [], this.others = const [], this.everyone = const [], super.key});
   @override
   State<ConversationScreen> createState() => _ConversationState();
 }
@@ -342,16 +350,20 @@ class _ConversationState extends State<ConversationScreen> {
   /// Opens a meeting for this chat, tells the chat, and walks in.
   Future<void> _call(bool video) async {
     if (calling) return;
-    if (widget.memberIds.isEmpty) return say(context, 'Nobody to call was found in this chat.');
-    if (!await confirm(context, '${video ? 'Video' : 'Voice'} call ${widget.name}?', yes: 'Call') || !mounted) return;
+    if (widget.everyone.isEmpty) return say(context, 'Nobody to call was found.');
+    // the people in this chat are ticked; anyone else can be added
+    final chosen = await pickPeople(context, widget.everyone, ticked: widget.memberIds.toSet(), title: '${video ? 'Video' : 'Voice'} call', yes: 'Call');
+    if (chosen == null || !mounted) return;
     setState(() => calling = true);
     try {
-      final id = await startCall(widget.client, video: video, people: widget.memberIds, from: widget.myName);
+      final id = await startCall(widget.client, video: video, people: [for (final p in chosen) p.id], from: widget.myName);
       if (id == null) {
         if (mounted) say(context, 'The call could not be started.');
         return;
       }
       await _post(widget.id, callMessage(id, video));
+      CallLog.owner = '${widget.myId}';
+      await CallLog.add(CallRecord(id, chosen.map((p) => p.name).join(', '), 'out', video, DateTime.now()));
       if (mounted) await openCall(context, widget.client, id, video: video);
       await _load();
     } on ApiException catch (e) {
@@ -417,12 +429,13 @@ class _ConversationState extends State<ConversationScreen> {
   Widget _bubble(ChatMessage m) {
     final (quote, body) = parseQuote(m.text);
     final call = callIn(body);
-    return GestureDetector(
-      onLongPress: () => _message(m),
-      // swipe right to reply, as in other chat apps
-      onHorizontalDragEnd: (d) {
-        if (!m.deleted && (d.primaryVelocity ?? 0) > 200) _reply(m);
+    return SwipeToReply(
+      key: ValueKey(m.id),
+      onReply: () {
+        if (!m.deleted) _reply(m);
       },
+      child: GestureDetector(
+      onLongPress: () => _message(m),
       child: Align(
         alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
         child: Column(crossAxisAlignment: m.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
@@ -468,7 +481,7 @@ class _ConversationState extends State<ConversationScreen> {
             ]),
         ]),
       ),
-    );
+    ));
   }
 
   Widget _composer() {

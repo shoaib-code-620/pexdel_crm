@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api/api_client.dart';
+import 'call_log.dart';
 import 'chat_text.dart';
 import 'meeting_room.dart';
 import 'meetings_screen.dart';
@@ -17,6 +18,11 @@ const _meetings = '/web/admin/tasks/meetings';
 final _seen = <int>{};
 
 Map _m(dynamic v) => v is Map ? v : const {};
+
+Future<int?> _myNumber(ApiClient client) async {
+  final me = _m(_m(_m(await client.get('/web/chat'))['data'])['me'])['id'];
+  return me is num ? me.toInt() : int.tryParse('$me');
+}
 
 Future<List<int>> _pulse(ApiClient client) async => meetingIds(await client.get('$_meetings/pulse'));
 
@@ -112,6 +118,8 @@ class _CallWatcherState extends State<CallWatcher> {
         if (ring == null || ring.from == widget.store.me?.name || const ['ended', 'cancelled', 'lapsed'].contains(status)) continue;
         final navigator = widget.navigator.currentState;
         if (navigator == null) return;
+        // the history is kept under the same number the chat screen knows this person by
+        CallLog.owner = '${await _myNumber(client)}';
         navigator.push(MaterialPageRoute(builder: (_) => IncomingCall(client, id, ring.from, video: ring.video)));
         break;
       }
@@ -147,7 +155,8 @@ class _IncomingState extends State<IncomingCall> {
     HapticFeedback.vibrate();
     buzz = Timer.periodic(const Duration(seconds: 2), (_) {
       if (++rings >= 20) {
-        if (mounted) Navigator.maybePop(context); // missed
+        _note('missed');
+        if (mounted) Navigator.maybePop(context);
         return;
       }
       HapticFeedback.vibrate();
@@ -155,9 +164,17 @@ class _IncomingState extends State<IncomingCall> {
     });
   }
 
+  bool noted = false;
+  void _note(String way) {
+    if (noted) return;
+    noted = true;
+    CallLog.add(CallRecord(widget.id, widget.from, way, widget.video, DateTime.now()));
+  }
+
   @override
   void dispose() {
     buzz?.cancel();
+    _note('missed'); // closed with the back button
     super.dispose();
   }
 
@@ -175,10 +192,10 @@ class _IncomingState extends State<IncomingCall> {
               Text('${widget.video ? 'Video' : 'Voice'} call', style: const TextStyle(color: Colors.white70)),
               const Spacer(),
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white), onPressed: () => Navigator.pop(context), icon: const Icon(Icons.call_end), label: const Text('Decline')),
+                FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white), onPressed: () { _note('declined'); Navigator.pop(context); }, icon: const Icon(Icons.call_end), label: const Text('Decline')),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                  onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MeetingRoom(widget.client, widget.id, autoJoin: true, video: widget.video))),
+                  onPressed: () { _note('in'); Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MeetingRoom(widget.client, widget.id, autoJoin: true, video: widget.video))); },
                   icon: Icon(widget.video ? Icons.videocam : Icons.call),
                   label: const Text('Accept'),
                 ),
