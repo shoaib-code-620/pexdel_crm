@@ -106,7 +106,6 @@ class _CallWatcherState extends State<CallWatcher> {
       final pulse = await client.get('$_meetings/pulse');
       final ids = meetingIds(pulse)..sort((a, b) => b.compareTo(a));
       final me = widget.store.me!.id;
-      debugPrint('ring: pulse ids=$ids answer=${'$pulse'.length > 700 ? '$pulse'.substring(0, 700) : pulse}');
       if (user != me) {
         user = me;
         // old meetings do not ring, but a call being made while the app was opening does
@@ -120,7 +119,6 @@ class _CallWatcherState extends State<CallWatcher> {
         final ring = ringFrom('${meeting['title'] ?? d['title'] ?? ''}');
         final status = '${meeting['status'] ?? d['status'] ?? ''}';
         final mine = '${_m(d['me'])['state'] ?? ''}';
-        debugPrint('ring: meeting $id title=${meeting['title'] ?? d['title']} status=$status me=$mine keys=${d.keys.toList()}');
         if (const ['joined', 'left', 'declined'].contains(mine)) continue;
         if (ring == null || ring.from == widget.store.me?.name || const ['ended', 'cancelled', 'lapsed'].contains(status)) continue;
         final navigator = widget.navigator.currentState;
