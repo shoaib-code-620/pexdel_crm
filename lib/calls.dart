@@ -1,0 +1,164 @@
+// Calls between people in chat. A call is a CRM meeting: the caller opens one and invites, and the other
+// person's app rings when it sees it. It can only ring while the app is open; there is no push yet.
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'api/api_client.dart';
+import 'chat_text.dart';
+import 'meeting_room.dart';
+import 'meetings_screen.dart';
+import 'reminders.dart';
+import 'store.dart';
+import 'theme.dart';
+
+const _meetings = '/web/admin/tasks/meetings';
+
+/// Calls I started or have already been rung for.
+final _seen = <int>{};
+
+Map _m(dynamic v) => v is Map ? v : const {};
+
+Future<List<int>> _pulse(ApiClient client) async => meetingIds(await client.get('$_meetings/pulse'));
+
+/// Opens a meeting for a call and returns its number.
+Future<int?> startCall(ApiClient client, {required bool video, required List<int> people, required String from}) async {
+  final before = (await _pulse(client)).toSet();
+  final answer = await client.post(_meetings, {'title': '${video ? 'Video' : 'Voice'} call · ${from.isEmpty ? 'A colleague' : from}', 'people': people});
+  var found = meetingIds(answer);
+  if (found.isEmpty) found = [for (final id in await _pulse(client)) if (!before.contains(id)) id];
+  if (found.isEmpty) return null;
+  final id = found.reduce((a, b) => a > b ? a : b);
+  _seen.add(id);
+  return id;
+}
+
+Future<void> openCall(BuildContext context, ApiClient client, int id, {required bool video}) {
+  _seen.add(id);
+  return Navigator.push(context, MaterialPageRoute(builder: (_) => MeetingRoom(client, id, autoJoin: true, video: video)));
+}
+
+/// Watches for somebody calling while the app is open.
+class CallWatcher extends StatefulWidget {
+  final AppStore store;
+  final GlobalKey<NavigatorState> navigator;
+  final Widget child;
+  const CallWatcher({required this.store, required this.navigator, required this.child, super.key});
+  @override
+  State<CallWatcher> createState() => _CallWatcherState();
+}
+
+class _CallWatcherState extends State<CallWatcher> {
+  Timer? timer;
+  bool busy = false;
+  Object? user; // whose calls have been read; the ones already there when they sign in do not ring
+
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 8), (_) => _look());
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _look() async {
+    final client = widget.store.me == null ? null : widget.store.client;
+    if (client == null || busy) return;
+    busy = true;
+    try {
+      final ids = await _pulse(client);
+      final me = widget.store.me!.id;
+      if (user != me) {
+        user = me;
+        _seen.addAll(ids);
+        return;
+      }
+      for (final id in ids.where((id) => !_seen.contains(id))) {
+        _seen.add(id);
+        final d = _m(_m(await client.get('$_meetings/$id'))['data']);
+        final meeting = _m(d['meeting']);
+        final ring = ringFrom('${meeting['title'] ?? d['title'] ?? ''}');
+        final status = '${meeting['status'] ?? d['status'] ?? ''}';
+        if (ring == null || ring.from == widget.store.me?.name || const ['ended', 'cancelled', 'lapsed'].contains(status)) continue;
+        final navigator = widget.navigator.currentState;
+        if (navigator == null) return;
+        navigator.push(MaterialPageRoute(builder: (_) => IncomingCall(client, id, ring.from, video: ring.video)));
+        break;
+      }
+    } catch (_) {
+      // try again on the next round
+    } finally {
+      busy = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+class IncomingCall extends StatefulWidget {
+  final ApiClient client;
+  final int id;
+  final String from;
+  final bool video;
+  const IncomingCall(this.client, this.id, this.from, {required this.video, super.key});
+  @override
+  State<IncomingCall> createState() => _IncomingState();
+}
+
+class _IncomingState extends State<IncomingCall> {
+  Timer? buzz;
+  int rings = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    Reminders.show('${widget.video ? 'Video' : 'Voice'} call', '${widget.from} is calling').catchError((_) {});
+    HapticFeedback.vibrate();
+    buzz = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (++rings >= 20) {
+        if (mounted) Navigator.maybePop(context); // missed
+        return;
+      }
+      HapticFeedback.vibrate();
+      SystemSound.play(SystemSoundType.alert);
+    });
+  }
+
+  @override
+  void dispose() {
+    buzz?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: ink,
+        body: SafeArea(
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(children: [
+              const Spacer(),
+              Avatar(widget.from, size: 100),
+              const SizedBox(height: 16),
+              Text(widget.from, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+              Text('${widget.video ? 'Video' : 'Voice'} call', style: const TextStyle(color: Colors.white70)),
+              const Spacer(),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white), onPressed: () => Navigator.pop(context), icon: const Icon(Icons.call_end), label: const Text('Decline')),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
+                  onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MeetingRoom(widget.client, widget.id, autoJoin: true, video: widget.video))),
+                  icon: Icon(widget.video ? Icons.videocam : Icons.call),
+                  label: const Text('Accept'),
+                ),
+              ]),
+              const SizedBox(height: 40),
+            ]),
+          ),
+        ),
+      );
+}

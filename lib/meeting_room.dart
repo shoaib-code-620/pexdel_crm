@@ -43,7 +43,9 @@ class _Peer {
 class MeetingRoom extends StatefulWidget {
   final ApiClient client;
   final int id;
-  const MeetingRoom(this.client, this.id, {super.key});
+  /// Opened as a call from a chat: go straight in, with the camera for a video call.
+  final bool autoJoin, video;
+  const MeetingRoom(this.client, this.id, {this.autoJoin = false, this.video = false, super.key});
   @override
   State<MeetingRoom> createState() => _RoomState();
 }
@@ -86,6 +88,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     if (!mounted) return;
     setState(() {});
     await _poll();
+    if (mounted && widget.autoJoin && error == null) await _walkIn();
     // quicker while connections are being set up: the website's limit is 120 requests a minute
     timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       final settling = joined && peers.values.any((p) => p.pc.connectionState != RTCPeerConnectionState.RTCPeerConnectionStateConnected);
@@ -102,6 +105,13 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     myCam.dispose();
     input.dispose();
     super.dispose();
+  }
+
+  Future<void> _walkIn() async {
+    if (status == 'reserved' && _on(me['runs'])) await _act('claim');
+    if (!mounted || status != 'live' || !(const ['invited', 'joined', 'left'].contains(me['state']) || _on(me['runs']))) return;
+    await _join();
+    if (mounted && joined && widget.video && cam == null) await _camera();
   }
 
   Future<void> _poll() async {
