@@ -17,6 +17,9 @@ class Calls {
   static final current = ValueNotifier<ActiveCall?>(null);
   static final minimized = ValueNotifier<bool>(false);
   static final status = ValueNotifier<String>(''); // "Calling…" or how long it has run
+  static final muted = ValueNotifier<bool>(false);
+  // what the bar's buttons do, set by whatever screen is running the call
+  static VoidCallback? mute, hangUp;
   static GlobalKey<NavigatorState>? _app;
   static var _inner = GlobalKey<NavigatorState>();
   static Route<void>? _slot;
@@ -26,6 +29,8 @@ class Calls {
     if (current.value == null) {
       _inner = GlobalKey<NavigatorState>();
       status.value = 'Calling…';
+      muted.value = false;
+      mute = hangUp = null;
       current.value = ActiveCall(client, meeting, video, name);
     }
     expand();
@@ -57,6 +62,7 @@ class Calls {
   }
 
   static void close() {
+    mute = hangUp = null;
     current.value = null;
     minimized.value = false;
     _drop();
@@ -103,6 +109,20 @@ class CallHost extends StatelessWidget {
     );
   }
 
+  // no tooltips here: the bar sits above the app's screens, where there is nowhere to float one
+  Widget _round(IconData icon, String label, Color fill, Color colour, VoidCallback tap) => Semantics(
+        button: true,
+        label: label,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: Material(
+            color: fill,
+            shape: const CircleBorder(),
+            child: InkWell(key: ValueKey('bar $label'), customBorder: const CircleBorder(), onTap: tap, child: Padding(padding: const EdgeInsets.all(8), child: Icon(icon, color: colour, size: 20))),
+          ),
+        ),
+      );
+
   Widget _bar(ActiveCall call) => Material(
         color: const Color(0xFF128C4A),
         child: SafeArea(
@@ -110,13 +130,21 @@ class CallHost extends StatelessWidget {
           child: InkWell(
             onTap: Calls.expand,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
               child: Row(children: [
                 Icon(call.video ? Icons.videocam : Icons.call, color: Colors.white, size: 18),
                 const SizedBox(width: 10),
                 Expanded(child: Text(call.name.isEmpty ? 'Tap to return to the call' : 'Tap to return to ${call.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14))),
                 const SizedBox(width: 10),
-                ValueListenableBuilder(valueListenable: Calls.status, builder: (_, v, _) => Text(v.split('\n').first, style: const TextStyle(color: Colors.white, fontSize: 13))),
+                ListenableBuilder(
+                  listenable: Listenable.merge([Calls.status, Calls.muted]),
+                  builder: (_, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(Calls.status.value.split('\n').first, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                    const SizedBox(width: 8),
+                    if (Calls.mute != null) _round(Calls.muted.value ? Icons.mic_off : Icons.mic, Calls.muted.value ? 'Unmute' : 'Mute', Calls.muted.value ? Colors.white : Colors.white24, Calls.muted.value ? ink : Colors.white, () => Calls.mute?.call()),
+                    _round(Icons.call_end, 'Hang up', Colors.red, Colors.white, () => Calls.hangUp?.call()),
+                  ]),
+                ),
               ]),
             ),
           ),
@@ -139,6 +167,7 @@ class _CallPageState extends State<_CallPage> {
   @override
   void initState() {
     super.initState();
+    Calls.hangUp = _cancel; // until the call itself takes over
     widget.call.meeting.then((id) {
       if (mounted) setState(() => id == null ? problem = 'The call could not be started.' : meeting = id);
     }).catchError((Object e) {

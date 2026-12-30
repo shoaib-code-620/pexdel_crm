@@ -78,7 +78,11 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
   void initState() {
     super.initState();
     // as on any phone: a voice call starts at the ear, a video call on the speaker
-    if (widget.autoJoin) loud = widget.video;
+    if (widget.autoJoin) {
+      loud = widget.video;
+      Calls.mute = _mute;
+      Calls.hangUp = () => _endCall();
+    }
     _start();
     if (widget.autoJoin) second = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
@@ -560,6 +564,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
 
   Future<void> _mute() async {
     setState(() => muted = !muted);
+    if (widget.autoJoin) Calls.muted.value = muted;
     mic?.getAudioTracks().forEach((t) => t.enabled = !muted);
     if (joined) await send(context, () => widget.client.post('$base/state', {'muted': muted}));
   }

@@ -27,4 +27,21 @@ void main() {
     expect(Calls.current.value, isNull);
     expect(find.text('home'), findsOneWidget);
   });
+
+  testWidgets('the bar can hang up without opening the call', (t) async {
+    final navigator = GlobalKey<NavigatorState>();
+    await t.pumpWidget(MaterialApp(
+      navigatorKey: navigator,
+      builder: (_, child) => CallHost(navigator: navigator, child: child!),
+      home: const Scaffold(body: Text('home')),
+    ));
+    Calls.open(ApiClient(), Completer<int?>().future, video: false, name: 'Sara');
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('bar Hang up')));
+    await t.pumpAndSettle();
+    expect(Calls.current.value, isNull);
+    expect(find.text('Tap to return to Sara'), findsNothing);
+  });
 }
