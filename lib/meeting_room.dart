@@ -8,6 +8,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'actions.dart';
 import 'agent_orb.dart';
 import 'api/api_client.dart';
+import 'call_host.dart';
 import 'call_log.dart';
 import 'ring.dart';
 import 'theme.dart';
@@ -48,7 +49,8 @@ class MeetingRoom extends StatefulWidget {
   /// Opened as a call: go straight in and look like a phone call, not a meeting. [name] is who it is with.
   final bool autoJoin, video;
   final String name;
-  const MeetingRoom(this.client, this.id, {this.autoJoin = false, this.video = false, this.name = '', super.key});
+  final VoidCallback? onClose, onMinimize; // a call is not a page: it is closed or tucked away by its host
+  const MeetingRoom(this.client, this.id, {this.autoJoin = false, this.video = false, this.name = '', this.onClose, this.onMinimize, super.key});
   @override
   State<MeetingRoom> createState() => _RoomState();
 }
@@ -75,12 +77,16 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
   @override
   void initState() {
     super.initState();
+    // as on any phone: a voice call starts at the ear, a video call on the speaker
+    if (widget.autoJoin) loud = widget.video;
     _start();
     if (widget.autoJoin) second = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
   // a call: how long it has run, and when to put it down by itself
   Timer? second;
+  @override
+  bool get hidesOrb => !widget.autoJoin; // a call covers the face itself, and tucked away should not hide it
   int waited = 0, talked = 0, alone = 0;
   bool answered = false, tried = false, closing = false, sounding = false;
   int stuck = 0;
@@ -114,6 +120,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
       _endCall(say: answered ? 'Call ended' : 'No answer');
     } else {
       setState(() {});
+      Calls.status.value = _callState;
     }
   }
 
@@ -128,7 +135,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
     }
     if (!mounted) return;
     if (say != null) messenger.showSnackBar(SnackBar(content: Text(say)));
-    Navigator.pop(context);
+    widget.onClose?.call();
   }
 
   Future<void> _start() async {
@@ -207,12 +214,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
           const SizedBox(height: 4),
           Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
         ]);
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped) _endCall();
-      },
-      child: Scaffold(
+    return Scaffold(
         backgroundColor: ink,
         body: SafeArea(
           child: Stack(children: [
@@ -248,9 +250,9 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
                 height: 140,
                 child: ClipRRect(borderRadius: BorderRadius.circular(14), child: RTCVideoView(myCam, mirror: front, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
               ),
+            Positioned(left: 4, top: 0, child: IconButton(tooltip: 'Back to the app', onPressed: widget.onMinimize, icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white, size: 30))),
           ]),
         ),
-      ),
     );
   }
 
@@ -330,7 +332,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
       conn = '${d['conn']}';
       joined = true;
       mic?.getAudioTracks().forEach((t) => t.enabled = !muted);
-      await Helper.setSpeakerphoneOn(true);
+      await Helper.setSpeakerphoneOn(widget.autoJoin ? loud : true);
       await WakelockPlus.enable();
       if (muted) await widget.client.post('$base/state', {'muted': true});
     } on ApiException catch (e) {
@@ -558,6 +560,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
         for (final p in peers.values) {
           p.camSender = await p.pc.addTrack(cam!.getVideoTracks().first, cam!);
         }
+        if (widget.autoJoin && !loud) await _speaker(); // a video call is held away from the ear
       } catch (_) {
         if (mounted) say(context, 'The camera could not be turned on.');
       }

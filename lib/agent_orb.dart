@@ -9,15 +9,17 @@ final orbHidden = ValueNotifier<int>(0);
 
 /// Put on a screen that should not have the face over it.
 mixin HidesOrb<T extends StatefulWidget> on State<T> {
+  bool get hidesOrb => true;
+  late final int hides = hidesOrb ? 1 : 0;
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => orbHidden.value++);
+    WidgetsBinding.instance.addPostFrameCallback((_) => orbHidden.value += hides);
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.addPostFrameCallback((_) => orbHidden.value--);
+    WidgetsBinding.instance.addPostFrameCallback((_) => orbHidden.value -= hides);
     super.dispose();
   }
 }

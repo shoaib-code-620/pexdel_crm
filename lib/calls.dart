@@ -3,9 +3,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api/api_client.dart';
+import 'call_host.dart';
 import 'call_log.dart';
 import 'chat_text.dart';
-import 'meeting_room.dart';
 import 'meetings_screen.dart';
 import 'reminders.dart';
 import 'ring.dart';
@@ -65,9 +65,9 @@ Future<int?> startCall(ApiClient client, {required bool video, required List<int
   return id;
 }
 
-Future<void> openCall(BuildContext context, ApiClient client, int id, {required bool video, String name = ''}) {
+void openCall(ApiClient client, int id, {required bool video, String name = ''}) {
   _seen.add(id);
-  return Navigator.push(context, MaterialPageRoute(builder: (_) => MeetingRoom(client, id, autoJoin: true, video: video, name: name)));
+  Calls.open(client, Future.value(id), video: video, name: name);
 }
 
 /// Watches for somebody calling while the app is open.
@@ -99,7 +99,8 @@ class _CallWatcherState extends State<CallWatcher> {
 
   Future<void> _look() async {
     final client = widget.store.me == null ? null : widget.store.client;
-    if (client == null || busy) return;
+    if (client == null) return Calls.close(); // signed out
+    if (busy) return;
     busy = true;
     try {
       final ids = await _pulse(client);
@@ -111,6 +112,7 @@ class _CallWatcherState extends State<CallWatcher> {
       }
       for (final id in ids.where((id) => !_seen.contains(id))) {
         _seen.add(id);
+        if (Calls.current.value != null) continue; // already on a call
         final d = _m(_m(await client.get('$_meetings/$id'))['data']);
         final meeting = _m(d['meeting']);
         final ring = ringFrom('${meeting['title'] ?? d['title'] ?? ''}');
@@ -131,7 +133,7 @@ class _CallWatcherState extends State<CallWatcher> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => CallHost(navigator: widget.navigator, child: widget.child);
 }
 
 class IncomingCall extends StatefulWidget {
@@ -212,7 +214,11 @@ class _IncomingState extends State<IncomingCall> {
                 }, icon: const Icon(Icons.call_end), label: const Text('Decline')),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
-                  onPressed: () { _note('in'); Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MeetingRoom(widget.client, widget.id, autoJoin: true, video: widget.video, name: widget.from))); },
+                  onPressed: () {
+                    _note('in');
+                    Navigator.pop(context);
+                    openCall(widget.client, widget.id, video: widget.video, name: widget.from);
+                  },
                   icon: Icon(widget.video ? Icons.videocam : Icons.call),
                   label: const Text('Accept'),
                 ),

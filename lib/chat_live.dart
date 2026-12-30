@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import 'actions.dart';
 import 'api/api_client.dart';
+import 'call_host.dart';
 import 'call_log.dart';
 import 'calls.dart';
 import 'chat_text.dart';
@@ -216,7 +217,7 @@ class _LiveChatState extends State<LiveChatScreen> {
         appBar: topBar(context, 'Team Chat', actions: [
           IconButton(tooltip: 'Call history', icon: const Icon(Icons.history), onPressed: () {
             CallLog.owner = '$myId';
-            Navigator.push(context, MaterialPageRoute(builder: (_) => CallHistory(onJoin: (c) => openCall(context, widget.client, c.meeting, video: c.video, name: c.who))));
+            Navigator.push(context, MaterialPageRoute(builder: (_) => CallHistory(onJoin: (c) => openCall(widget.client, c.meeting, video: c.video, name: c.who))));
           }),
           IconButton(tooltip: 'New group', icon: const Icon(Icons.group_add_outlined), onPressed: _newGroup)]),
         floatingActionButton: loaded ? Padding(padding: const EdgeInsets.only(bottom: 90), child: FloatingActionButton.extended(onPressed: _pickPerson, icon: const Icon(Icons.edit_outlined), label: const Text('New message'))) : null,
@@ -270,7 +271,7 @@ class _ConversationState extends State<ConversationScreen> {
   List<String> typing = const [];
   ChatMessage? replying;
   String? error;
-  bool sending = false, searching = false, calling = false;
+  bool sending = false, searching = false;
   int limit = 50;
   DateTime typed = DateTime(2000);
   Timer? timer;
@@ -347,30 +348,27 @@ class _ConversationState extends State<ConversationScreen> {
     }
   }
 
-  /// Opens a meeting for this chat, tells the chat, and walks in.
-  Future<void> _call(bool video) async {
-    if (calling) return;
-    if (widget.everyone.isEmpty) return say(context, 'Nobody to call was found.');
-    // the people in this chat are ticked; anyone else can be added
-    final chosen = await pickPeople(context, widget.everyone, ticked: widget.memberIds.toSet(), title: '${video ? 'Video' : 'Voice'} call', yes: 'Call');
-    if (chosen == null || !mounted) return;
-    setState(() => calling = true);
+  /// Rings the people of this chat straight away. More can be added once the call is up.
+  void _call(bool video) {
+    if (widget.memberIds.isEmpty) return say(context, 'Nobody to call was found in this chat.');
+    Calls.open(widget.client, _place(video), video: video, name: widget.name);
+  }
+
+  /// Opens a meeting for the call and tells the chat about it.
+  Future<int?> _place(bool video) async {
+    final chat = widget.id, name = widget.name, me = widget.myId;
+    final client = widget.client;
+    final id = await startCall(client, video: video, people: widget.memberIds, from: widget.myName);
+    if (id == null) return null;
+    CallLog.owner = '$me';
+    await CallLog.add(CallRecord(id, name, 'out', video, DateTime.now()));
     try {
-      final id = await startCall(widget.client, video: video, people: [for (final p in chosen) p.id], from: widget.myName);
-      if (id == null) {
-        if (mounted) say(context, 'The call could not be started.');
-        return;
-      }
-      await _post(widget.id, callMessage(id, video));
-      CallLog.owner = '${widget.myId}';
-      await CallLog.add(CallRecord(id, chosen.map((p) => p.name).join(', '), 'out', video, DateTime.now()));
-      if (mounted) await openCall(context, widget.client, id, video: video, name: chosen.map((p) => p.name).join(', '));
-      await _load();
-    } on ApiException catch (e) {
-      if (mounted) say(context, 'No call: ${e.message}');
-    } finally {
-      if (mounted) setState(() => calling = false);
+      await client.post('/web/chat/$chat', {'body': callMessage(id, video)});
+      if (mounted) await _load();
+    } on ApiException catch (_) {
+      // the call itself goes ahead
     }
+    return id;
   }
 
   void _reply(ChatMessage m) {
@@ -456,7 +454,7 @@ class _ConversationState extends State<ConversationScreen> {
               if (call != null)
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(mainAxisSize: MainAxisSize.min, children: [Icon(call.video ? Icons.videocam : Icons.call, size: 18), const SizedBox(width: 6), Text(call.video ? 'Video call' : 'Voice call', style: const TextStyle(fontWeight: FontWeight.w700))]),
-                  TextButton(onPressed: () => openCall(context, widget.client, call.id, video: call.video, name: widget.name), child: const Text('Join call')),
+                  TextButton(onPressed: () => openCall(widget.client, call.id, video: call.video, name: widget.name), child: const Text('Join call')),
                 ])
               else
                 Text.rich(TextSpan(children: [for (final part in mentionParts(body, [...widget.members, widget.myName])) TextSpan(text: part.$1, style: part.$2 ? const TextStyle(color: brand, fontWeight: FontWeight.w800) : null)]), style: const TextStyle(fontSize: 15)),
@@ -544,8 +542,8 @@ class _ConversationState extends State<ConversationScreen> {
                 child: Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
               ),
         actions: [
-          if (!searching) IconButton(tooltip: 'Voice call', onPressed: calling ? null : () => _call(false), icon: const Icon(Icons.call_outlined)),
-          if (!searching) IconButton(tooltip: 'Video call', onPressed: calling ? null : () => _call(true), icon: const Icon(Icons.videocam_outlined)),
+          if (!searching) IconButton(tooltip: 'Voice call', onPressed: () => _call(false), icon: const Icon(Icons.call_outlined)),
+          if (!searching) IconButton(tooltip: 'Video call', onPressed: () => _call(true), icon: const Icon(Icons.videocam_outlined)),
           IconButton(tooltip: searching ? 'Close search' : 'Search', onPressed: () => setState(() { searching = !searching; search.clear(); }), icon: Icon(searching ? Icons.close : Icons.search)),
         ],
       ),
