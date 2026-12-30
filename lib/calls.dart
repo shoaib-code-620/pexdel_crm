@@ -20,15 +20,42 @@ Map _m(dynamic v) => v is Map ? v : const {};
 
 Future<List<int>> _pulse(ApiClient client) async => meetingIds(await client.get('$_meetings/pulse'));
 
+/// Every meeting number the website mentions to this person.
+Future<Set<int>> _all(ApiClient client) async {
+  final ids = (await _pulse(client)).toSet();
+  try {
+    ids.addAll(meetingIds(await client.get('/web/admin/tasks', query: {'view': 'meetings'})));
+  } on ApiException catch (_) {
+    // not everybody has the meetings page
+  }
+  return ids;
+}
+
+/// Which of these is the call just made: a new one first, and only one that really carries its title and can be opened.
+Future<int?> pickMeeting(Iterable<int> found, Set<int> before, String title, Future<Map> Function(int) read) async {
+  int newest(int a, int b) => b.compareTo(a);
+  final fresh = found.where((id) => !before.contains(id)).toList()..sort(newest);
+  final old = found.where(before.contains).toList()..sort(newest);
+  for (final id in [...fresh, ...old.take(5)]) {
+    try {
+      final d = await read(id);
+      final meeting = _m(d['meeting']);
+      final status = '${meeting['status'] ?? d['status'] ?? ''}';
+      if ('${meeting['title'] ?? d['title'] ?? ''}' == title && !const ['ended', 'cancelled', 'lapsed'].contains(status)) return id;
+    } on ApiException catch (_) {
+      // one that is not open to this person
+    }
+  }
+  return null;
+}
+
 /// Opens a meeting for a call and returns its number.
 Future<int?> startCall(ApiClient client, {required bool video, required List<int> people, required String from}) async {
-  final before = (await _pulse(client)).toSet();
-  final answer = await client.post(_meetings, {'title': '${video ? 'Video' : 'Voice'} call · ${from.isEmpty ? 'A colleague' : from}', 'people': people});
-  var found = meetingIds(answer);
-  if (found.isEmpty) found = [for (final id in await _pulse(client)) if (!before.contains(id)) id];
-  if (found.isEmpty) return null;
-  final id = found.reduce((a, b) => a > b ? a : b);
-  _seen.add(id);
+  final title = '${video ? 'Video' : 'Voice'} call · ${from.isEmpty ? 'A colleague' : from}';
+  final before = await _all(client);
+  final answer = await client.post(_meetings, {'title': title, 'people': people});
+  final id = await pickMeeting({...meetingIds(answer), ...await _all(client)}, before, title, (id) async => _m(_m(await client.get('$_meetings/$id'))['data']));
+  if (id != null) _seen.add(id);
   return id;
 }
 

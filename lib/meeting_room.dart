@@ -673,7 +673,7 @@ class _RoomState extends State<MeetingRoom> with HidesOrb {
         backgroundColor: _room,
         body: SafeArea(
           child: error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(error!, style: const TextStyle(color: Colors.white))))
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)), const SizedBox(height: 16), FilledButton(style: FilledButton.styleFrom(backgroundColor: brand), onPressed: () => Navigator.maybePop(context), child: const Text('Close'))])))
               : Stack(children: [
                   Column(children: [
                     Padding(
